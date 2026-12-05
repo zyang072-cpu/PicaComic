@@ -10,6 +10,7 @@ import 'package:pica_comic/foundation/app.dart';
 import 'package:pica_comic/foundation/ui_mode.dart';
 import 'package:pica_comic/network/http_client.dart';
 import 'package:pica_comic/tools/extensions.dart';
+import 'package:pica_comic/tools/app_links.dart';
 import 'package:pica_comic/tools/translations.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
@@ -45,7 +46,7 @@ extension WebviewExtension on InAppWebViewController{
 
 class AppWebview extends StatefulWidget {
   const AppWebview({required this.initialUrl, this.onTitleChange,
-    this.onNavigation, this.onPageLoaded, this.singlePage = false, this.onStarted, super.key});
+    this.onNavigation, this.onPageLoaded, this.browseResults = false, this.windowId, this.singlePage = false, this.onStarted, super.key});
 
   final String initialUrl;
 
@@ -57,6 +58,8 @@ class AppWebview extends StatefulWidget {
 
   final void Function(String url, InAppWebViewController controller)? onPageLoaded;
 
+  final bool browseResults;
+  final int? windowId;
   final bool singlePage;
 
   @override
@@ -69,6 +72,31 @@ class _AppWebviewState extends State<AppWebview> {
   String title = "Webview";
 
   double _progress = 0;
+  bool _newWindow = true;
+  bool _openingComic = false;
+
+  bool _openComic(String? value) {
+    if (!widget.browseResults || value == null || !mounted ||
+        ModalRoute.of(context)?.isCurrent != true) return false;
+    final uri = Uri.tryParse(value);
+    if (uri == null) return false;
+    if (_openingComic) return comicPageForLink(uri) != null;
+    _openingComic = handleAppLinks(uri, from: context, showMessageWhenError: false,
+        replace: widget.windowId != null && _newWindow);
+    if (_openingComic) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openingComic = false);
+    }
+    return _openingComic;
+  }
+
+  Future<bool> _back() async {
+    final web = controller;
+    if (web != null && await web.canGoBack()) {
+      await web.goBack();
+      return false;
+    }
+    return true;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -109,13 +137,34 @@ class _AppWebviewState extends State<AppWebview> {
     ];
 
     Widget body = InAppWebView(
+      windowId: widget.windowId,
       initialSettings: InAppWebViewSettings(
+        supportMultipleWindows: widget.browseResults,
+
         javaScriptEnabled: true,
         domStorageEnabled: true,
         useShouldOverrideUrlLoading: true,
       ),
-      initialUrlRequest: URLRequest(url: WebUri(widget.initialUrl)),
-      onLoadStop: (c, url) => widget.onPageLoaded?.call(url?.toString() ?? "", c),
+      initialUrlRequest: widget.windowId == null ? URLRequest(url: WebUri(widget.initialUrl)) : null,
+      onCreateWindow: widget.browseResults ? (c, action) async {
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return false;
+        if (_openComic(action.request.url?.toString())) return false;
+        context.to(() => AppWebview(initialUrl: widget.initialUrl,
+            windowId: action.windowId, browseResults: true));
+        return true;
+      } : null,
+      onCloseWindow: widget.windowId == null ? null : (c) {
+        if (mounted && ModalRoute.of(context)?.isCurrent == true) Navigator.pop(context);
+      },
+      onLoadStart: (c, url) async {
+        if (widget.windowId != null && _newWindow && _openComic(url?.toString())) {
+          await c.stopLoading();
+        }
+      },
+      onLoadStop: (c, url) {
+        if (url?.scheme == 'https' || url?.scheme == 'http') _newWindow = false;
+        widget.onPageLoaded?.call(url?.toString() ?? "", c);
+      },
       onTitleChanged: (c, t){
         if(mounted){
           setState(() {
@@ -125,6 +174,9 @@ class _AppWebviewState extends State<AppWebview> {
         if (mounted) widget.onTitleChange?.call(title, c);
       },
       shouldOverrideUrlLoading: (c, r) async {
+        if (widget.browseResults && r.isForMainFrame == true && _openComic(r.request.url?.toString())) {
+          return NavigationActionPolicy.CANCEL;
+        }
         var res = widget.onNavigation?.call(r.request.url?.toString() ?? "") ?? false;
         if(res) {
           return NavigationActionPolicy.CANCEL;
@@ -154,10 +206,12 @@ class _AppWebviewState extends State<AppWebview> {
       ],
     );
 
+    final backButton = widget.browseResults ? BackButton(onPressed: () => Navigator.maybePop(context)) : null;
     if(useCustomAppBar){
       body = Column(
         children: [
           Appbar(
+            leading: backButton,
             title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,),
             actions: actions,
           ),
@@ -166,13 +220,15 @@ class _AppWebviewState extends State<AppWebview> {
       );
     }
 
-    return Scaffold(
+    final page = Scaffold(
       appBar: !useCustomAppBar ? AppBar(
+        leading: backButton,
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,),
         actions: actions,
       ) : null,
       body: body
     );
+    return widget.browseResults ? WillPopScope(onWillPop: _back, child: page) : page;
   }
 }
 

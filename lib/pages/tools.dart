@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 import 'package:pica_comic/components/components.dart';
 import 'package:pica_comic/foundation/app.dart';
 import 'package:pica_comic/tools/app_links.dart';
@@ -30,68 +29,12 @@ void openTool() {
         ListTile(
           leading: const Icon(Icons.image_search_outlined),
           title: Text("图片搜索 [搜图bot酱]".tl),
-          subtitle: const Text('使用系统浏览器打开'),
-          trailing: const Icon(Icons.open_in_new),
-          onTap: () async {
-            App.globalBack();
-            if (App.isMobile) {
-              final opened = await launchUrlString(
-                  'https://soutubot.moe/', mode: LaunchMode.externalApplication);
-              if (!opened) showToast(message: '无法打开浏览器');
-              return;
-            }
-            if (App.isMobile) {
-              App.mainNavigatorKey?.currentContext?.to(
-                () => AppWebview(
-                  initialUrl: "https://soutubot.moe/",
-                  onNavigation: (uri) {
-                    return handleAppLinks(Uri.parse(uri),
-                        showMessageWhenError: false);
-                  },
-                ),
-              );
-            } else {
-              var webview = DesktopWebview(
-                initialUrl: "https://soutubot.moe/",
-                onNavigation: (s, webview) {
-                  if (handleAppLinks(Uri.parse(s),
-                      showMessageWhenError: false)) {
-                    Future.microtask(() => webview.close());
-                  }
-                },
-              );
-              webview.open();
-            }
-          },
+          onTap: () => _openImageSearch("https://soutubot.moe/"),
         ),
         ListTile(
           leading: const Icon(Icons.image_search),
           title: Text("图片搜索 [SauceNAO]".tl),
-          onTap: () async {
-            App.globalBack();
-            if (App.isMobile || App.isMacOS) {
-              App.mainNavigatorKey?.currentContext?.to(
-                () => AppWebview(
-                  initialUrl: "https://saucenao.com/",
-                  onNavigation: (uri) {
-                    return handleAppLinks(Uri.parse(uri),
-                        showMessageWhenError: false);
-                  },
-                ),
-              );
-            } else {
-              var webview = DesktopWebview(
-                initialUrl: "https://saucenao.com/",
-                onNavigation: (s, webview) {
-                  if (handleAppLinks(Uri.parse(s),
-                      showMessageWhenError: false)) {
-                    Future.microtask(() => webview.close());
-                  }
-                },
-              );
-              webview.open();
-            }
-          },
+          onTap: () => _openImageSearch("https://saucenao.com/"),
         ),
         ListTile(
           leading: const Icon(Icons.web),
@@ -104,7 +47,7 @@ void openTool() {
                 final controller = TextEditingController();
 
                 validateText() {
-                  var text = controller.text;
+                  var text = controller.text.trim();
                   if (text == "") {
                     return null;
                   }
@@ -117,13 +60,7 @@ void openTool() {
                     return "不支持的链接".tl;
                   }
                   var uri = Uri.parse(text);
-                  if (![
-                    "exhentai.org",
-                    "e-hentai.org",
-                    "hitomi.la",
-                    "nhentai.net",
-                    "nhentai.xxx"
-                  ].contains(uri.host)) {
+                  if (!canHandle(text)) {
                     return "不支持的链接".tl;
                   }
                   return null;
@@ -136,7 +73,7 @@ void openTool() {
                     stateSetter?.call(() {});
                   } else {
                     App.globalBack();
-                    var text = controller.text;
+                    var text = controller.text.trim();
                     if (!text.contains("http://") &&
                         !text.contains("https://")) {
                       text = "https://$text";
@@ -222,4 +159,21 @@ void openTool() {
       ],
     ),
   );
+}
+
+void _openImageSearch(String url) {
+  App.globalBack();
+  if (App.isMobile || App.isMacOS) {
+    App.mainNavigatorKey?.currentContext?.to(() => AppWebview(
+      initialUrl: url,
+      browseResults: true,
+    ));
+    return;
+  }
+  DesktopWebview(initialUrl: url, onNavigation: (value, view) {
+    final uri = Uri.tryParse(value);
+    if (uri != null && handleAppLinks(uri, showMessageWhenError: false)) {
+      Future.microtask(view.close);
+    }
+  }).open();
 }

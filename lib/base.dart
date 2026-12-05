@@ -111,7 +111,7 @@ class Appdata {
     "6", //79 下载并行
     "1", //80 启动时检查自定义漫画源的更新
     "0", //81 使用深色背景
-    "111111", //82 内置漫画源启用状态,
+    "1111111", //82 内置漫画源启用状态,
     "1", //83 完全隐藏屏蔽的作品
   ];
 
@@ -337,7 +337,7 @@ class _Settings {
     if (index == -1) {
       throw "Not Found";
     }
-    return appdata.settings[82][index] == '1';
+    return appdata.settings[82].padRight(builtInSources.length, '1')[index] == '1';
   }
 
   void setComicSourceEnabled(String key, bool enabled) {
@@ -346,7 +346,7 @@ class _Settings {
       throw "Not Found";
     }
     appdata.settings[82] =
-        appdata.settings[82].setValueAt(enabled ? '1' : '0', index);
+        appdata.settings[82].padRight(builtInSources.length, '1').setValueAt(enabled ? '1' : '0', index);
   }
 
   List<String> get explorePages => appdata.settings[77].split(',');

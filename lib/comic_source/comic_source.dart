@@ -23,6 +23,7 @@ import 'built_in/ht_manga.dart';
 import 'built_in/jm.dart';
 import 'built_in/nhentai.dart';
 import 'built_in/picacg.dart';
+import 'built_in/pixiv.dart';
 
 part 'category.dart';
 
@@ -52,7 +53,7 @@ typedef GetThumbnailLoadingConfigFunc = Map<String, dynamic> Function(
     String imageKey)?;
 
 class ComicSource {
-  static final builtIn = [picacg, ehentai, jm, hitomi, htManga, nhentai];
+  static final builtIn = [picacg, ehentai, jm, hitomi, htManga, nhentai, pixiv];
 
   static List<ComicSource> sources = [];
 
@@ -522,7 +523,7 @@ class ComicInfoData with HistoryMixin {
         cover = json["cover"],
         description = json["description"],
         tags = _generateMap(json["tags"]),
-        chapters = Map<String, String>.from(json["chapters"]),
+        chapters = json["chapters"] == null ? null : Map<String, String>.from(json["chapters"]),
         sourceKey = json["sourceKey"],
         comicId = json["comicId"],
         thumbnails = null,
