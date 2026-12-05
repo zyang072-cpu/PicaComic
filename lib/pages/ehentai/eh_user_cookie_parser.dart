@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:pica_comic/components/components.dart';
 import 'package:pica_comic/tools/translations.dart';
 
+import '../../network/eh_network/eh_session.dart';
+
 const sample = '''ipb_member_id: ...
 ipb_pass_hash: ...
 igneous: ...
@@ -19,7 +21,6 @@ class EhUserCookieParser extends StatefulWidget {
 class _EhUserCookieParserState extends State<EhUserCookieParser>
     with SingleTickerProviderStateMixin {
   late TextEditingController cookieDataController;
-  late Map<String, String> cookieMap;
 
   late AnimationController scaleController;
   late Animation<double> scaleAnimation;
@@ -43,6 +44,7 @@ class _EhUserCookieParserState extends State<EhUserCookieParser>
 
   @override
   void dispose() {
+    scaleController.dispose();
     cookieDataController.dispose();
     super.dispose();
   }
@@ -88,20 +90,12 @@ class _EhUserCookieParserState extends State<EhUserCookieParser>
       showToast(message: "空的内容不能解析哦".tl);
       return {};
     }
-    cookieMap = {};
-    final rawCookieData = cookieDataController.text;
-    final cookieDataPairs = rawCookieData.split('\n');
-    for (var pair in cookieDataPairs) {
-      final splitData = pair.split(':');
-      if (splitData.length != 2) {
-        showToast(message:  "cookie 信息格式可能有误".tl);
-        continue;
-      }
-      final key = splitData[0].trim();
-      final value = splitData[1].trim();
-      cookieMap[key] = value;
+    try {
+      return parseEhCookieText(cookieDataController.text);
+    } on FormatException catch (e) {
+      showToast(message: e.message);
+      return {};
     }
-    return cookieMap;
   }
 }
 

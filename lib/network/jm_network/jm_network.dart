@@ -82,10 +82,10 @@ class JmNetwork {
   static JmNetwork? cache;
 
   static const urls = <String>[
-    "https://www.jmeadpoolcdn.one",
-    "https://www.jmeadpoolcdn.life",
-    "https://www.jmapiproxyxxx.one",
-    "https://www.jmfreedomproxy.xyz"
+    "https://www.cdngwc.net",
+    "https://www.cdngwc.club",
+    "https://www.cdnutc.cc",
+    "https://www.cdnbtd.cc"
   ];
 
   String get baseUrl => urls[int.parse(appdata.settings[17])];
@@ -161,14 +161,7 @@ class JmNetwork {
 
       return Res<dynamic>(data);
     } on DioException catch (e) {
-      if (kDebugMode) {
-        print(e);
-      }
-      if (e.type != DioExceptionType.unknown) {
-        return Res<String>(null, errorMessage: e.message ?? "Network Error");
-      } else {
-        return Res<String>(null, errorMessage: e.toString().split("\n")[1]);
-      }
+      return Res.error(_connectionMessage(e, url));
     } catch (e, s) {
       if (kDebugMode) {
         print(e);
@@ -176,6 +169,13 @@ class JmNetwork {
       LogManager.addLog(LogLevel.error, "Network", "$e\n$s");
       return Res<String>(null, errorMessage: e.toString());
     }
+  }
+
+  String _connectionMessage(DioException e, String url) {
+    if (e.error is HandshakeException || e.toString().contains('HandshakeException')) {
+      return '与 ${Uri.parse(url).host} 建立 TLS 连接失败，请在禁漫天堂设置中切换 API 分流。';
+    }
+    return e.message ?? e.type.name;
   }
 
   /// post请求
@@ -200,14 +200,7 @@ class JmNetwork {
           time);
       return Res<dynamic>(const JsonDecoder().convert(resData));
     } on DioException catch (e) {
-      if (kDebugMode) {
-        print(e);
-      }
-      if (e.type != DioExceptionType.unknown) {
-        return const Res.error("Network Error");
-      } else {
-        return Res.error(e.toString());
-      }
+      return Res.error(_connectionMessage(e, url));
     } catch (e, s) {
       if (kDebugMode) {
         print(e);

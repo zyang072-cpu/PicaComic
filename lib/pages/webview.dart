@@ -45,7 +45,7 @@ extension WebviewExtension on InAppWebViewController{
 
 class AppWebview extends StatefulWidget {
   const AppWebview({required this.initialUrl, this.onTitleChange,
-    this.onNavigation, this.singlePage = false, this.onStarted, super.key});
+    this.onNavigation, this.onPageLoaded, this.singlePage = false, this.onStarted, super.key});
 
   final String initialUrl;
 
@@ -54,6 +54,8 @@ class AppWebview extends StatefulWidget {
   final bool Function(String url)? onNavigation;
 
   final void Function(InAppWebViewController controller)? onStarted;
+
+  final void Function(String url, InAppWebViewController controller)? onPageLoaded;
 
   final bool singlePage;
 
@@ -113,13 +115,14 @@ class _AppWebviewState extends State<AppWebview> {
         useShouldOverrideUrlLoading: true,
       ),
       initialUrlRequest: URLRequest(url: WebUri(widget.initialUrl)),
+      onLoadStop: (c, url) => widget.onPageLoaded?.call(url?.toString() ?? "", c),
       onTitleChanged: (c, t){
         if(mounted){
           setState(() {
             title = t ?? "Webview";
           });
         }
-        widget.onTitleChange?.call(title, controller!);
+        if (mounted) widget.onTitleChange?.call(title, c);
       },
       shouldOverrideUrlLoading: (c, r) async {
         var res = widget.onNavigation?.call(r.request.url?.toString() ?? "") ?? false;

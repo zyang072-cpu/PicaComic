@@ -48,7 +48,7 @@ class _JmSettingsState extends State<JmSettings> {
           icon: const Icon(Icons.domain),
           settingsIndex: 17,
           title: "Api Domain",
-          options: ["分流1".tl, "分流2".tl, "分流3".tl, "分流4".tl],
+          options: JmNetwork.urls.map((url) => Uri.parse(url).host).toList(),
           onChanged: () => JmNetwork().loginFromAppdata(),
         ),
         ListTile(

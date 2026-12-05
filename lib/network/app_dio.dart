@@ -9,11 +9,14 @@ import 'package:pica_comic/network/http_client.dart';
 import '../base.dart';
 import '../foundation/app.dart';
 
+bool _isAuthRequest(RequestOptions options) =>
+    RegExp(r'login|sign-in|/auth/|register', caseSensitive: false).hasMatch(options.uri.path);
+
 class MyLogInterceptor implements Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
     LogManager.addLog(LogLevel.error, "Network",
-        "${err.requestOptions.method} ${err.requestOptions.path}\n$err\n${err.response?.data.toString()}");
+        "${err.requestOptions.method} ${err.requestOptions.path}\n$err\n${_isAuthRequest(err.requestOptions) ? "<account response>" : err.response?.data.toString()}");
     switch(err.type) {
       case DioExceptionType.badResponse:
         var statusCode = err.response?.statusCode;
@@ -62,9 +65,13 @@ class MyLogInterceptor implements Interceptor {
       Response<dynamic> response, ResponseInterceptorHandler handler) {
     var headers = response.headers.map.map((key, value) => MapEntry(
         key.toLowerCase(), value.length == 1 ? value.first : value.toString()));
-    headers.remove("cookie");
+    for (final name in ["cookie", "set-cookie", "invalid-cookie", "authorization"]) {
+      headers.remove(name);
+    }
     String content;
-    if(response.data is List<int>) {
+    if (_isAuthRequest(response.requestOptions)) {
+      content = "<account response>";
+    } else if(response.data is List<int>) {
       try {
         content = utf8.decode(response.data, allowMalformed: false);
       }
@@ -159,7 +166,7 @@ class AppHttpAdapter implements HttpClientAdapter{
   Future<ResponseBody> fetchOnce(RequestOptions o, Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async{
     var options = o.copyWith();
     LogManager.addLog(LogLevel.info, "Network",
-        "${options.method} ${options.path}\nheaders:\n${options.headers.toString()}\ndata:${options.data}");
+        "${options.method} ${options.uri.path}");
     if(appdata.settings[58] == "0"){
       return checkCookie(await adapter!.fetch(options, requestStream, cancelFuture));
     }

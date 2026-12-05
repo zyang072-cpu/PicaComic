@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../base.dart';
 import '../http_client.dart';
+import 'eh_session.dart';
 
 class EhNetwork {
   factory EhNetwork() => cache == null ? (cache = EhNetwork.create()) : cache!;
@@ -139,7 +140,7 @@ class EhNetwork {
       }
       
       await getCookies(true);
-      if ((data.data).substring(0, 4) == "Your") {
+      if (data.data.startsWith("Your")) {
         dio.delete(url);
         return const Res(null,
             errorMessage: "Your IP address has been temporarily banned");
@@ -217,7 +218,7 @@ class EhNetwork {
         validateStatus: (status) => status == 200 || status == 302,
         headers: {"user-agent": webUA, ...?headers});
 
-    var dio = logDio(options)..interceptors.add(LogInterceptor());
+    var dio = logDio(options);
     dio.interceptors.add(CookieManagerSql(cookieJar));
     try {
       var res = await dio.post<String>(url, data: data);
@@ -240,30 +241,61 @@ class EhNetwork {
     }
   }
 
-  ///获取用户名, 同时用于检测cookie是否有效
-  Future<bool> getUserName() async {
+  /// Verify candidate credentials separately from the current session.
+  Future<Res<String>> verifySession(Map<String, String> cookies) async {
+    final member = cookies['ipb_member_id']!;
+    final header = ['ipb_member_id', 'ipb_pass_hash']
+        .map((key) => '$key=${cookies[key]}').join('; ');
+    final client = Dio(BaseOptions(
+      headers: {'Cookie': header, 'User-Agent': webUA},
+      responseType: ResponseType.plain,
+      followRedirects: false,
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 12),
+    ));
+    const forum = 'https://forums.e-hentai.org/';
+    const favorites = 'https://e-hentai.org/favorites.php';
+    var error = '站点未确认登录，请检查 Cookie 是否过期';
     try {
-      var res = await request("https://forums.e-hentai.org/",
-          headers: {
-            "referer": "https://forums.e-hentai.org/index.php?",
-            "accept":
-                "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
-            "accept-encoding": "gzip, deflate, br",
-            "accept-language": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7"
-          },
-          expiredTime: CacheExpiredTime.no);
-      if (res.error) {
-        return false;
+      await setNetworkProxy();
+      for (final url in [forum, favorites]) {
+        try {
+          final response = await client.get<String>(url);
+          final page = response.data ?? '';
+          if (url == forum) {
+            final name = ehForumUser(page, member);
+            if (name != null) return Res(name);
+          } else if (isEhFavoritesPage(page)) {
+            return Res(member);
+          }
+        } on DioException catch (e) {
+          final status = e.response?.statusCode;
+          error = status == null
+              ? '无法连接到 ${Uri.parse(url).host}（${e.type.name}）'
+              : '站点返回 HTTP $status，未能验证 Cookie';
+        }
       }
-
-      var html = parse(res.data);
-      var name = html.querySelector("div#userlinks > p.home > b > a");
-      ehentai.data['name'] = name?.text ?? '';
-      return name != null;
-    } catch (e, s) {
-      LogManager.addLog(LogLevel.error, "Network", "$e\n$s");
-      return false;
+      return Res.error(error);
+    } finally {
+      client.close();
     }
+  }
+
+  void installSession(Map<String, String> session) {
+    for (final host in ['e-hentai.org', 'exhentai.org']) {
+      final uri = Uri.https(host, '/');
+      for (final key in ehSessionKeys) {
+        cookieJar.deleteNamedForHost(uri, key);
+      }
+      cookieJar.saveFromResponse(uri, [
+        for (final entry in session.entries)
+          if (entry.key != 'igneous' || host == 'exhentai.org')
+            Cookie(entry.key, entry.value)..domain = '.$host',
+      ]);
+    }
+    id = session['ipb_member_id']!;
+    hash = session['ipb_pass_hash']!;
+    igneous = session['igneous'] ?? '';
   }
 
   ///解析星星的html元素的位置属性, 返回评分

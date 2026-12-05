@@ -61,6 +61,32 @@ class NhentaiParser {
         ids.map((id) => nhentaiTags[id]).whereType<String>().toList());
   }
 
+  List<NhentaiComicBrief> apiBriefs(dynamic items) {
+    if (items is! List) throw const FormatException('Invalid gallery list');
+    return items.map((item) {
+      if (item is! Map || item['id'] == null)
+        throw const FormatException('Missing gallery ID');
+      final ids =
+          (item['tag_ids'] as List? ?? []).map((e) => e.toString()).toList();
+      final title = item['english_title'] ??
+          item['japanese_title'] ??
+          item['id'].toString();
+      final language = ids.contains('29963')
+          ? '中文'
+          : ids.contains('6346')
+              ? '日本語'
+              : ids.contains('12227')
+                  ? 'English'
+                  : 'Unknown';
+      return NhentaiComicBrief(
+          title,
+          imageUrl(item['thumbnail']),
+          item['id'].toString(),
+          language,
+          ids.map((id) => nhentaiTags[id]).whereType<String>().toList());
+    }).toList();
+  }
+
   NhentaiComic details(String body, String id, {bool logged = false}) {
     final document = html.parse(body);
     if (id.isEmpty) {
@@ -142,10 +168,15 @@ class NhentaiParser {
       if (tag is Map && tag['name'] is String) {
         final name = (tag['type'] ?? 'tag').toString();
         final label = const {
-          'artist': 'Artists', 'group': 'Groups', 'parody': 'Parodies',
-          'character': 'Characters', 'tag': 'Tags', 'language': 'Languages',
-          'category': 'Categories',
-        }[name] ?? 'Tags';
+              'artist': 'Artists',
+              'group': 'Groups',
+              'parody': 'Parodies',
+              'character': 'Characters',
+              'tag': 'Tags',
+              'language': 'Languages',
+              'category': 'Categories',
+            }[name] ??
+            'Tags';
         (tags[label] ??= []).add(tag['name']);
       }
     }
@@ -167,7 +198,7 @@ class NhentaiParser {
         tags,
         data['is_favorited'] == true,
         thumbnails,
-        [],
+        apiBriefs(data['related'] ?? []),
         '');
   }
 

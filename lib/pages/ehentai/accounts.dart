@@ -57,10 +57,6 @@ class _CookieManagementViewState extends State<CookieManagementView> {
                             Uri.parse("https://exhentai.org"),
                             [Cookie("igneous", text)],
                           );
-                          EhNetwork().cookieJar.saveFromResponse(
-                            Uri.parse("https://e-hentai.org"),
-                            [Cookie("igneous", text)],
-                          );
                           context.pop();
                           setState(() {});
                         },

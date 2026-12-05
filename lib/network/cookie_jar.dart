@@ -163,6 +163,12 @@ class CookieJarSql {
     }
   }
 
+  void deleteNamedForHost(Uri uri, String name) {
+    for (final domain in _getAcceptedDomains(uri.host)) {
+      _db.execute('DELETE FROM cookies WHERE domain = ? AND name = ?', [domain, name]);
+    }
+  }
+
   void deleteUri(Uri uri) {
     var acceptedDomains = _getAcceptedDomains(uri.host);
     for (var domain in acceptedDomains) {

@@ -33,6 +33,15 @@ class NetworkError extends StatelessWidget {
             textAlign: TextAlign.center,
             maxLines: 3,
           ),
+          if (cfe != null && Uri.tryParse(cfe.url)?.host == 'nhentai.net')
+            TextButton(
+              onPressed: () async {
+                if (!await launchUrl(Uri.https('nhentai.net', '/'), mode: LaunchMode.externalApplication)) {
+                  showToast(message: '无法打开系统浏览器');
+                }
+              },
+              child: const Text('在系统浏览器中访问 NH'),
+            ),
           if (retry != null)
             const SizedBox(
               height: 4,
@@ -279,6 +288,9 @@ abstract class MultiPageLoadingState<T extends StatefulWidget, S extends Object>
   }
 
   Widget buildError(BuildContext context, String error) {
+    if (CloudflareException.fromString(error) != null) {
+      return NetworkError(message: error, retry: reset, withAppbar: false);
+    }
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,

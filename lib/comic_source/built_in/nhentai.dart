@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:collection';
 
 import 'package:pica_comic/comic_source/comic_source.dart';
@@ -77,15 +76,11 @@ final nhentai = ComicSource.named(
   ),
   account: AccountConfig.named(
     onLogin: (context) async {
-      var future = Completer<void>();
-      nhLogin(() {
-        future.complete();
-      });
-      await future.future;
+      await nhLogin(context);
       if (NhentaiNetwork().logged) {
         var source = ComicSource.find('nhentai')!;
         source.data["account"] = 'ok';
-        source.saveData();
+        await source.saveData();
       }
     },
     logout: () {
@@ -120,9 +115,9 @@ final nhentai = ComicSource.named(
               null,
             ),
             res.data.latest,
-          ], subData: 20000);
+          ], subData: res.subData ?? 20000);
         } else {
-          return Res([res.data.latest], subData: 20000);
+          return Res([res.data.latest], subData: res.subData ?? 20000);
         }
       },
     ),

@@ -1,4 +1,4 @@
-import 'dart:io';
+import '../../network/eh_network/eh_session.dart';
 
 import 'package:flutter/material.dart';
 import 'package:pica_comic/components/components.dart';
@@ -109,17 +109,20 @@ class _EhLoginPageState extends State<EhLoginPage> {
                       switchInCurve: Curves.easeInOut,
                       switchOutCurve: Curves.easeInOut,
                       child: cookieParserController.visible
-                          ? _buildCookieParserButtonGroup(cookieParserController)
+                          ? _buildCookieParserButtonGroup(
+                              cookieParserController)
                           : TextButton(
-                        onPressed: () {
-                          if (cookieParserController.visible) return;
-                          cookieParserController.show();
-                          setState(() {});
-                        },
-                        child: Text('通过 cookie 身份信息快速填写'.tl),
-                      ),
+                              onPressed: () {
+                                if (cookieParserController.visible) return;
+                                cookieParserController.show();
+                                setState(() {});
+                              },
+                              child: Text('通过 cookie 身份信息快速填写'.tl),
+                            ),
                     ),
-                    const SizedBox(height: 8,),
+                    const SizedBox(
+                      height: 8,
+                    ),
                     Center(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(0, 8, 0, 0),
@@ -207,6 +210,7 @@ class _EhLoginPageState extends State<EhLoginPage> {
         Button.outlined(
           onPressed: () {
             final cookieMap = cookieParserController.parse();
+            if (cookieMap.isEmpty) return;
             setState(() {
               c1.text = cookieMap['ipb_member_id'] ?? '';
               c2.text = cookieMap['ipb_pass_hash'] ?? '';
@@ -222,55 +226,50 @@ class _EhLoginPageState extends State<EhLoginPage> {
   }
 
   void loginWithWebview() async {
+    if (logging) return;
+    const forum = 'https://forums.e-hentai.org/';
+    const loginUrl = '${forum}index.php?act=Login&CODE=00';
     if (App.isMobile) {
-      App.globalTo(() => AppWebview(
-            singlePage: true,
-            initialUrl:
-                "https://forums.e-hentai.org/index.php?act=Login&CODE=00",
-            onTitleChange: (title, controller) async {
-              if (title == "E-Hentai Forums") {
-                var cookies1 =
-                    await controller.getCookies("https://e-hentai.org") ?? {};
-                var cookies2 =
-                    await controller.getCookies("https://exhentai.org") ?? {};
-                var cookies = <String, String>{};
-                cookies1.forEach((key, value) {
-                  cookies[key] = value;
-                });
-                cookies2.forEach((key, value) {
-                  cookies[key] = value;
-                });
-                loginWithCookies(cookies);
-                App.globalBack();
-              }
-            },
+      final session = await context.to<Map<String, String>>(() => Builder(
+            builder: (pageContext) => AppWebview(
+              singlePage: true,
+              initialUrl: loginUrl,
+              onPageLoaded: (url, controller) async {
+                if (Uri.tryParse(url)?.host != 'forums.e-hentai.org') return;
+                final forumCookies = await controller.getCookies(forum) ?? {};
+                if (forumCookies['ipb_member_id']?.isNotEmpty != true ||
+                    forumCookies['ipb_pass_hash']?.isNotEmpty != true) return;
+                final ex =
+                    await controller.getCookies('https://exhentai.org/') ?? {};
+                if (pageContext.mounted &&
+                    ModalRoute.of(pageContext)?.isCurrent == true) {
+                  Navigator.pop(pageContext, {
+                    ...forumCookies,
+                    if (ex['igneous'] != null) 'igneous': ex['igneous']!
+                  });
+                }
+              },
+            ),
           ));
-    } else if (App.isDesktop) {
-      if (await DesktopWebview.isAvailable()) {
-        var webview = DesktopWebview(
-          initialUrl: "https://forums.e-hentai.org/index.php?act=Login&CODE=00",
-          onTitleChange: (url, webview) async {
-            if (url == "E-Hentai Forums") {
-              var cookies1 =
-                  await webview.getCookies("https://e-hentai.org");
-              var cookies2 =
-                  await webview.getCookies("https://exhentai.org");
-              webview.close();
-              var cookies = <String, String>{};
-              cookies1.forEach((key, value) {
-                cookies[key] = value;
-              });
-              cookies2.forEach((key, value) {
-                cookies[key] = value;
-              });
-              loginWithCookies(cookies);
-            }
-          },
-        );
-        webview.open();
-      } else {
-        showToast(message: "Unsupported device".tl);
-      }
+      if (mounted && session != null) await loginWithCookies(session);
+    } else if (App.isDesktop && await DesktopWebview.isAvailable()) {
+      var finished = false;
+      DesktopWebview(
+          initialUrl: loginUrl,
+          onTitleChange: (_, view) async {
+            if (finished) return;
+            final cookies = await view.getCookies(forum);
+            if (cookies['ipb_member_id']?.isNotEmpty != true ||
+                cookies['ipb_pass_hash']?.isNotEmpty != true ||
+                finished) return;
+            finished = true;
+            final ex = await view.getCookies('https://exhentai.org/');
+            if (ex['igneous'] != null) cookies['igneous'] = ex['igneous']!;
+            view.close();
+            if (mounted) await loginWithCookies(cookies);
+          }).open();
+    } else {
+      showToast(message: "Unsupported device".tl);
     }
   }
 
@@ -283,38 +282,27 @@ class _EhLoginPageState extends State<EhLoginPage> {
     });
   }
 
-  void loginWithCookies(Map<String, String> cookiesMap) async {
-    setState(() {
-      logging = true;
-    });
-
-    EhNetwork().cookieJar.deleteUri(Uri.parse('https://e-hentai.org'));
-    EhNetwork().cookieJar.deleteUri(Uri.parse('https://exhentai.org'));
-
-    var cookies =
-        cookiesMap.entries.map((e) => Cookie(e.key, e.value)).toList();
-    cookies.forEach((element) => element.domain = ".e-hentai.org");
-    EhNetwork()
-        .cookieJar
-        .saveFromResponse(Uri.parse("https://e-hentai.org"), cookies);
-    cookies.forEach((element) => element.domain = ".exhentai.org");
-    EhNetwork()
-        .cookieJar
-        .saveFromResponse(Uri.parse("https://exhentai.org"), cookies);
-
-    EhNetwork().getUserName().then((b) {
-      if(!mounted)  return;
-      if (b) {
-        context.pop();
-        showToast(message: "登录成功".tl);
-      } else {
-        EhNetwork().cookieJar.deleteUri(Uri.parse('https://e-hentai.org'));
-        EhNetwork().cookieJar.deleteUri(Uri.parse('https://exhentai.org'));
-        showToast(message: "登录失败".tl);
-        setState(() {
-          logging = false;
-        });
+  Future<void> loginWithCookies(Map<String, String> input) async {
+    if (logging) return;
+    setState(() => logging = true);
+    try {
+      final session = normalizeEhCookies(input);
+      final network = EhNetwork();
+      final result = await network.verifySession(session);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (result.error) {
+        showToast(message: result.errorMessageWithoutNull);
+        return;
       }
-    });
+      network.installSession(session);
+      Navigator.of(context).pop(result.data);
+      showToast(message: "登录成功".tl);
+    } on FormatException catch (e) {
+      showToast(message: e.message);
+    } catch (_) {
+      if (mounted) showToast(message: '无法保存或验证登录，请重试');
+    } finally {
+      if (mounted) setState(() => logging = false);
+    }
   }
 }

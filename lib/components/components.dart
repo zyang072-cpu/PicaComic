@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
