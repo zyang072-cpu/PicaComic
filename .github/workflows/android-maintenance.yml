@@ -26,7 +26,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libsqlite3-dev
-          sdkmanager "ndk;25.1.8937393" "cmake;3.10.2.4988404"
+          sdkmanager "ndk;25.1.8937393" "cmake;3.10.2.4988404" "cmake;3.22.1"
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Test
@@ -62,4 +62,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: PicaComic-maintenance-android-arm64
-          path: build/app/outputs/flutter-apk/*.apk
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk

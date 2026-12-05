@@ -30,7 +30,7 @@ ZIP 支持普通存储和 Deflate；不支持加密归档。导入时校验实�
 ## 构建
 
 使用 Flutter 3.24.5 / Dart 3.5.4、JDK 17、Android SDK 34、
-NDK 25.1.8937393 和 CMake 3.10.2。
+NDK 25.1.8937393 和 CMake 3.10.2 / 3.22.1。
 依赖保留原锁文件的版本，新增 archive 和 path 的直接依赖声明。
 
     flutter pub get --enforce-lockfile
@@ -39,13 +39,14 @@ NDK 25.1.8937393 和 CMake 3.10.2。
     flutter build apk --release --target-platform android-arm64
 
 安卓脚本支持 UTF-8 路径，并保留 namespace，独立设置维护版 applicationId。
+Windows 上旧版 Flutter 的 AOT 与着色器编译工具仍需英文工作路径；请将源码与 SDK 放在英文路径下构建。
 android/key.properties 存在时使用其指定的发布签名；不存在时使用调试签名，方便编译验证。
 要持续覆盖升级，必须长期使用同一把发布密钥；密钥与 key.properties 均不应提交到 Git。
 
 GitHub Actions 的 Android maintenance 工作流支持手动构建。
 设置 MAINTENANCE_KEYSTORE_BASE64、MAINTENANCE_STORE_PASSWORD、
 MAINTENANCE_KEY_PASSWORD、MAINTENANCE_KEY_ALIAS 四个仓库 Secrets 后，
-工作流会使用对应的持久发布密钥；未配置时，产物仅作为调试签名测试包。
+工作流会使用对应的持久发布密钥；未配置时，产物仅作为调试签名测试包。工作流只上传实际包含 Flutter ARM64 引擎的 ARM64 APK。
 
 Windows 运行数据库集成测试时，设置 SQLITE3_LIBRARY_PATH 指向与 Flutter 兼容的 sqlite3.dll。
 Linux/macOS 使用系统 SQLite。未设置该变量的 Windows 会明确跳过这一个数据库集成用例。
