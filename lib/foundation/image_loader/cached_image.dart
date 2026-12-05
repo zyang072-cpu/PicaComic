@@ -1,4 +1,5 @@
 import 'dart:async' show Future, StreamController;
+import 'package:pica_comic/network/download.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../image_manager.dart';
@@ -22,6 +23,9 @@ class CachedImageProvider
 
   @override
   Future<Uint8List> load(StreamController<ImageChunkEvent> chunkEvents) async{
+    if (url.startsWith('pica-local-cover:')) {
+      return DownloadManager().getCover(url.substring('pica-local-cover:'.length)).readAsBytes();
+    }
     chunkEvents.add(const ImageChunkEvent(
         cumulativeBytesLoaded: 0,
         expectedTotalBytes: 100)

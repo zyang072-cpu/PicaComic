@@ -37,9 +37,12 @@ final class HistoryType {
 
   static HistoryType get nhentai => const HistoryType(5);
 
+  static HistoryType get local => const HistoryType(-10000);
+
   final int value;
 
   String get name {
+    if (this == local) return '本地漫画';
     if (value >= 0 && value <= 5) {
       return ["picacg", "ehentai", "jm", "hitomi", "htmanga", "nhentai"][value];
     } else {

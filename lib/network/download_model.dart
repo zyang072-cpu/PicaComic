@@ -57,7 +57,8 @@ enum DownloadType {
   htmanga,
   nhentai,
   other,
-  favorite;
+  favorite,
+  local;
 
   ComicType toComicType() => switch (this) {
         picacg => ComicType.picacg,
@@ -68,6 +69,7 @@ enum DownloadType {
         nhentai => ComicType.nhentai,
         other => ComicType.other,
         favorite => ComicType.other,
+        local => ComicType.other,
       };
 }
 

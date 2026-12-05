@@ -1,0 +1,61 @@
+# Pica Comic 维护分支
+
+基于 wgh136/PicaComic 的 master（155cf0c），保留原项目的 GPL-3.0 许可。
+当前本地分支为 codex/maintenance，版本 4.0.5+405。
+
+## 本次改动
+
+- nhentai：兼容封面和缩略图的 src/data-src/data-cfsrc、纯文本标题以及新版 API v2 图片地址；保留旧网页内嵌 JSON 的读取方式。缺少正文数据时给出明确错误，不再对缺失网页节点直接取非空值。
+- 搜图 bot：安卓默认交给系统浏览器打开；内置浏览器的“在浏览器中打开”和“复制链接”保留完整网址。
+- 本地漫画：下载页右上角新增导入入口，支持 ZIP、CBZ 和图片文件夹。一本归档或文件夹作为一本漫画，子文件夹作为章节，图片和章节按数字自然排序。
+- 导入的漫画可离线阅读、从历史页继续阅读、删除和导出。原始文件保持原样；导入过程失败会清理未完成的副本。当前不支持把导入漫画加入网络作品收藏夹。
+- 安卓文件夹通过系统文档选择器读取，不依赖“所有文件访问”权限。
+
+支持 JPG/JPEG、PNG、WebP、GIF、BMP、AVIF 图片。RAR/CBR、7Z/CB7 和 PDF 不在本次导入范围。
+单个压缩包上限 2 GB、总解压内容上限 4 GB、单张图片上限 128 MB、条目上限 50000。
+ZIP 支持普通存储和 Deflate；不支持加密归档。导入时校验实际输出大小和 CRC。
+
+## 安装与旧数据
+
+维护版包名为 com.github.wgh136.pica_comic.maintenance，名称为“Pica Comic 维护版”，可以与原版共存。
+原作者的签名私钥不可得，维护版不能直接覆盖原版。
+
+1. 在原版导出应用数据备份，保留原备份。
+2. 安装维护版，在备份与恢复入口导入原版的 .picadata。
+3. 收藏和阅读记录沿用原有数据结构。下载漫画文件不随应用数据备份自动搬运，可另外复制下载目录。
+
+本地导入条目使用新的独立标识，不改写旧漫画或原有数据库表结构。
+应用数据备份不是本地漫画图片的完整备份；漫画正文请使用下载页的导出功能或保留原文件。
+
+## 构建
+
+使用 Flutter 3.24.5 / Dart 3.5.4、JDK 17、Android SDK 34、
+NDK 25.1.8937393 和 CMake 3.10.2。
+依赖保留原锁文件的版本，新增 archive 和 path 的直接依赖声明。
+
+    flutter pub get --enforce-lockfile
+    flutter analyze --no-fatal-infos --no-fatal-warnings
+    flutter test
+    flutter build apk --release --target-platform android-arm64
+
+安卓脚本支持 UTF-8 路径，并保留 namespace，独立设置维护版 applicationId。
+android/key.properties 存在时使用其指定的发布签名；不存在时使用调试签名，方便编译验证。
+要持续覆盖升级，必须长期使用同一把发布密钥；密钥与 key.properties 均不应提交到 Git。
+
+GitHub Actions 的 Android maintenance 工作流支持手动构建。
+设置 MAINTENANCE_KEYSTORE_BASE64、MAINTENANCE_STORE_PASSWORD、
+MAINTENANCE_KEY_PASSWORD、MAINTENANCE_KEY_ALIAS 四个仓库 Secrets 后，
+工作流会使用对应的持久发布密钥；未配置时，产物仅作为调试签名测试包。
+
+Windows 运行数据库集成测试时，设置 SQLITE3_LIBRARY_PATH 指向与 Flutter 兼容的 sqlite3.dll。
+Linux/macOS 使用系统 SQLite。未设置该变量的 Windows 会明确跳过这一个数据库集成用例。
+
+## 验证范围
+
+回归测试覆盖 nhentai 新旧格式、缺字段和验证页、ZIP/CBZ、目录导入、
+章节及图片排序、CRC 损坏、越界路径、失败清理、同名导入、数据库重开、
+离线页读取、历史位置写入和删除后源文件保留。
+
+解析测试使用合成响应，不包含漫画正文。测试通过不能替代用户设备上对真实站点、
+Cloudflare、搜图站点及安卓文档提供程序的验证。
+原项目中未涉及本次修改的静态检查提示仍然保留。

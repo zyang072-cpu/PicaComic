@@ -8,6 +8,8 @@ import 'package:pica_comic/network/app_dio.dart';
 import 'package:pica_comic/network/base_comic.dart';
 import 'package:pica_comic/network/custom_download_model.dart';
 import 'package:pica_comic/network/download.dart';
+import 'package:pica_comic/network/local_comic.dart';
+import 'package:pica_comic/pages/local_comic_import_page.dart';
 import 'package:pica_comic/network/hitomi_network/hitomi_download_model.dart';
 import 'package:pica_comic/network/download_model.dart';
 import 'package:pica_comic/network/htmanga_network/ht_download_model.dart';
@@ -40,6 +42,13 @@ import 'htmanga/ht_comic_page.dart';
 extension ReadComic on DownloadedItem {
   void read({int? ep}) async {
     final comic = this;
+    if (comic is LocalDownloadedComic) {
+      final history = await History.findOrCreate(comic);
+      final chapter = (ep ?? history.ep).clamp(1, comic.eps.length);
+      App.globalTo(() => ComicReadingPage(
+          LocalReadingData(comic), ep == null ? history.page : 0, chapter));
+      return;
+    }
     if (comic.type == DownloadType.picacg) {
       var history =
           await History.findOrCreate((comic as DownloadedComic).comicItem);
@@ -374,6 +383,7 @@ class DownloadPage extends StatelessWidget {
   Widget buildItem(BuildContext context, DownloadPageLogic logic, int index) {
     bool selected = logic.selected[index];
     var type = logic.comics[index].type.name;
+    if (logic.comics[index] is LocalDownloadedComic) type = '本地漫画';
     if (logic.comics[index].type == DownloadType.other) {
       type = (logic.comics[index] as CustomDownloadedItem).sourceName;
     }
@@ -623,6 +633,12 @@ class DownloadPage extends StatelessWidget {
   List<Widget> buildActions(BuildContext context, DownloadPageLogic logic) {
     return [
       if (!logic.selecting && !logic.searchMode)
+        IconButton(
+          tooltip: '导入本地漫画',
+          icon: const Icon(Icons.create_new_folder_outlined),
+          onPressed: () => context.to(() => const LocalComicImportPage()),
+        ),
+      if (!logic.selecting && !logic.searchMode)
         Tooltip(
           message: "排序".tl,
           child: IconButton(
@@ -817,6 +833,11 @@ class DownloadPage extends StatelessWidget {
   }
 
   void addToLocalFavoriteFolder(BuildContext context, DownloadPageLogic logic) {
+    if (logic.comics.asMap().entries.any((entry) =>
+        logic.selected[entry.key] && entry.value is LocalDownloadedComic)) {
+      showToast(message: '导入的本地漫画可在下载页管理');
+      return;
+    }
     String? folder;
     showDialog(
         context: App.globalContext!,
@@ -900,6 +921,8 @@ class DownloadPage extends StatelessWidget {
                                         }(),
                                       DownloadType.favorite =>
                                         throw UnimplementedError(),
+                                      DownloadType.local =>
+                                        throw StateError('Local comics have no network source'),
                                     });
                               }
                             }
@@ -1117,6 +1140,14 @@ class DownloadedComicTile extends ComicTile {
 
 void _toComicInfoPage(DownloadedItem comic) {
   var context = App.mainNavigatorKey!.currentContext!;
+  if (comic is LocalDownloadedComic) {
+    showDialog(context: context, builder: (context) => AlertDialog(
+      title: Text(comic.name),
+      content: Text('本地漫画\n章节：${comic.eps.length}\n大小：${comic.comicSize?.toStringAsFixed(1) ?? '?'} MB'),
+      actions: [TextButton(onPressed: () => context.pop(), child: const Text('关闭'))],
+    ));
+    return;
+  }
   if (comic is DownloadedComic) {
     context.to(() => PicacgComicPage((comic).comicItem.id, null));
   } else if (comic is DownloadedGallery) {

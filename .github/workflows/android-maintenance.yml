@@ -1,0 +1,65 @@
+name: Android maintenance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+      - name: Resolve pinned dependencies
+        run: flutter pub get --enforce-lockfile
+      - name: Native build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libsqlite3-dev
+          sdkmanager "ndk;25.1.8937393" "cmake;3.10.2.4988404"
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Test
+        run: flutter test
+      - name: Configure optional persistent signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MAINTENANCE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.MAINTENANCE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.MAINTENANCE_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MAINTENANCE_KEY_ALIAS }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          value = os.environ['KEYSTORE_BASE64']
+          if value:
+              Path('android/app/maintenance.jks').write_bytes(base64.b64decode(value))
+              entries = {
+                  'storeFile': 'maintenance.jks',
+                  'storePassword': os.environ['STORE_PASSWORD'],
+                  'keyPassword': os.environ['KEY_PASSWORD'],
+                  'keyAlias': os.environ['KEY_ALIAS'],
+              }
+              if any('\n' in v or '\r' in v or not v for v in entries.values()):
+                  raise ValueError('Incomplete signing secrets')
+              Path('android/key.properties').write_text(
+                  ''.join(k + '=' + v.replace('\\', '\\\\') + '\n' for k, v in entries.items()))
+          else:
+              print('No persistent signing configured; building a debug-signed test APK.')
+          PY
+      - name: Build Android arm64
+        run: flutter build apk --release --target-platform android-arm64 --no-pub
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PicaComic-maintenance-android-arm64
+          path: build/app/outputs/flutter-apk/*.apk

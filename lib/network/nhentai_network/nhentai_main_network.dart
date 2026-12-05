@@ -6,14 +6,12 @@ import 'package:pica_comic/foundation/app.dart';
 import 'package:pica_comic/foundation/log.dart';
 import 'package:pica_comic/network/cloudflare.dart';
 import 'package:pica_comic/network/cookie_jar.dart';
-import 'package:pica_comic/network/nhentai_network/tags.dart';
 import 'package:pica_comic/network/res.dart';
 import 'package:pica_comic/tools/extensions.dart';
-import 'package:pica_comic/tools/time.dart';
-import 'package:pica_comic/tools/translations.dart';
 import 'package:pica_comic/pages/pre_search_page.dart';
 import '../app_dio.dart';
 import 'models.dart';
+import 'parser.dart';
 import 'package:html/parser.dart';
 
 export 'models.dart';
@@ -55,6 +53,7 @@ class NhentaiNetwork {
 
   void logout() async {
     logged = false;
+    _galleryCache.clear();
     cookieJar!.delete(Uri.parse(baseUrl), "sessionid");
   }
 
@@ -88,26 +87,26 @@ class NhentaiNetwork {
     }
   }
 
-  NhentaiComicBrief parseComic(Element comicDom) {
-    var img = comicDom.querySelector("a > img")!.attributes["data-src"]!;
-    var name = comicDom.querySelector("div.caption")!.text;
-    var id = comicDom.querySelector("a")!.attributes["href"]!.nums;
-    var lang = "Unknown";
-    var tags = comicDom.attributes["data-tags"] ?? "";
-    if (tags.contains("12227")) {
-      lang = "English";
-    } else if (tags.contains("6346")) {
-      lang = "日本語";
-    } else if (tags.contains("29963")) {
-      lang = "中文";
+  NhentaiParser get parser => NhentaiParser(baseUrl);
+
+  NhentaiComicBrief parseComic(Element comicDom) => parser.brief(comicDom);
+
+  final _galleryCache = <String, Map<String, dynamic>>{};
+
+  bool get _officialSite => Uri.parse(baseUrl).host == 'nhentai.net';
+
+  Future<Res<Map<String, dynamic>>> _getGallery(String id) async {
+    if (_galleryCache.containsKey(id)) return Res(_galleryCache[id]);
+    final response = await get('$baseUrl/api/v2/galleries/$id');
+    if (response.error) return Res.fromErrorRes(response);
+    try {
+      final data = parser.galleryJson(response.data);
+      if (_galleryCache.length >= 12) _galleryCache.remove(_galleryCache.keys.first);
+      _galleryCache[id] = data;
+      return Res(data);
+    } catch (e) {
+      return Res.error('Invalid gallery API data: $e');
     }
-    var tagsRes = <String>[];
-    for (var tag in tags.split(" ")) {
-      if (nhentaiTags[tag] != null) {
-        tagsRes.add(nhentaiTags[tag]!);
-      }
-    }
-    return NhentaiComicBrief(name, img, id, lang, tagsRes);
   }
 
   List<T> removeNullValue<T extends Object>(List<T?> list) {
@@ -187,7 +186,7 @@ class NhentaiNetwork {
 
       var comicDoms = document.querySelectorAll("div.gallery");
 
-      var results = document.querySelector("div#content > h1")!.text;
+      var results = document.querySelector("div#content > h1")?.text ?? "";
 
       Future.microtask(() {
         try {
@@ -204,7 +203,7 @@ class NhentaiNetwork {
       return Res(
           removeNullValue(List.generate(
               comicDoms.length, (index) => parseComic(comicDoms[index]))),
-          subData: (int.parse(results.nums) / comicDoms.length).ceil());
+          subData: ((int.tryParse(results.nums) ?? comicDoms.length * page) / comicDoms.length).ceil());
     } catch (e, s) {
       LogManager.addLog(LogLevel.error, "Data Analyse", "$e\n$s");
       return Res(null, errorMessage: "Failed to Parse Data: $e");
@@ -225,74 +224,20 @@ class NhentaiNetwork {
       return Res.fromErrorRes(res);
     }
     try {
-      String combineSpans(Element? title) {
-        var res = "";
-        for (var span in title?.children ?? []) {
-          res += span.text;
-        }
-        return res;
-      }
-
-      var document = parse(res.data);
-      
-      id = id == "" ? document.querySelector("h3#gallery_id")!.text.nums : id;
-
-      var cover = document
-          .querySelector("div#cover > a > img")!
-          .attributes["data-src"]!;
-
-      var title = combineSpans(document.querySelector("h1.title")!);
-
-      var subTitle = combineSpans(document.querySelector("h2.title"));
-
-      Map<String, List<String>> tags = {};
-      for (var field in document.querySelectorAll("div.tag-container")) {
-        var fieldName =
-            field.firstChild!.text!.removeAllBlank.replaceLast(":", "");
-        if (fieldName == "Uploaded") {
-          var timeStr = document.querySelector("time")?.attributes["datetime"];
-          if (timeStr != null) {
-            tags["时间".tl] = [timeToString(DateTime.parse(timeStr))];
-            continue;
+      return Res(parser.details(res.data, id, logged: logged));
+    } catch (e, stack) {
+      if (_officialSite && id.isNotEmpty) {
+        final api = await _getGallery(id);
+        if (!api.error) {
+          try {
+            return Res(parser.apiDetails(api.data, id));
+          } catch (apiError) {
+            Log.error('nhentai', 'Gallery API parse failed: $apiError');
           }
         }
-        tags[fieldName] = [];
-        for (var span in field.querySelectorAll("span.name")) {
-          tags[fieldName]!.add(span.text);
-        }
       }
-
-      bool favorite =
-          document.querySelector("button#favorite > span.text")?.text !=
-                  "Favorite" &&
-              logged;
-
-      var thumbnails = <String>[];
-      for (var t in document.querySelectorAll("a.gallerythumb > img")) {
-        thumbnails.add(t.attributes["data-src"]!);
-      }
-
-      var recommendations = <NhentaiComicBrief>[];
-      for (var comic in document.querySelectorAll("div.gallery")) {
-        var c = parseComic(comic);
-        recommendations.add(c);
-      }
-      String token = "";
-      try {
-        var script = document
-            .querySelectorAll("script")
-            .firstWhere((element) => element.text.contains("csrf_token"))
-            .text;
-        token = script.split("csrf_token: \"")[1].split("\",")[0];
-      } catch (e) {
-        // ignore
-      }
-
-      return Res(NhentaiComic(id, title, subTitle, cover, tags, favorite,
-          thumbnails, recommendations, token));
-    } catch (e, s) {
-      LogManager.addLog(LogLevel.error, "Data Analyse", "$e\n$s");
-      return Res(null, errorMessage: "Failed to Parse Data: $e");
+      LogManager.addLog(LogLevel.error, 'Data Analyse', '$e\n$stack');
+      return Res.error('Failed to Parse Data: $e');
     }
   }
 
@@ -319,44 +264,24 @@ class NhentaiNetwork {
   }
 
   Future<Res<List<String>>> getImages(String id) async {
+    if (_officialSite) {
+      final api = await _getGallery(id);
+      if (!api.error) {
+        try {
+          return Res(parser.apiImages(api.data));
+        } catch (e) {
+          _galleryCache.remove(id);
+          Log.error('nhentai', 'Gallery image API parse failed: $e');
+        }
+      }
+    }
     var res = await get("$baseUrl/g/$id/1/");
     if (res.error) {
       return Res.fromErrorRes(res);
     }
     try {
-      if (baseUrl.contains("net")) {
-        var document = parse(res.data);
-        var script = document
-            .querySelectorAll("script")
-            .firstWhere((element) => element.text.contains("window._gallery"))
-            .text;
-
-        Map<String, dynamic> parseJavaScriptJson(String jsCode) {
-          String jsonText = jsCode.split('JSON.parse("')[1].split('");')[0];
-          String decodedJsonText =
-              jsonText.replaceAll("\\u0022", "\"").replaceAll("\\u005C", "\\");
-
-          return json.decode(decodedJsonText);
-        }
-
-        var galleryData = parseJavaScriptJson(script);
-
-        String mediaId = galleryData["media_id"];
-
-        var images = <String>[];
-
-        for (var image in galleryData["images"]["pages"]) {
-          var extension = switch (image["t"]) {
-            "j" => "jpg",
-            "p" => "png",
-            "g" => "gif",
-            _ => "jpg"
-          };
-          images.add(
-              "https://i7.nhentai.net/galleries/$mediaId/${images.length + 1}"
-              ".$extension");
-        }
-        return Res(images);
+      if (_officialSite) {
+        return Res(parser.embeddedImages(res.data));
       } else if (baseUrl.contains("xxx")) {
         var document = parse(res.data);
         for (var element in document.querySelectorAll("img")) {
@@ -457,7 +382,7 @@ class NhentaiNetwork {
 
       var comicDoms = document.querySelectorAll("div.gallery");
 
-      var results = document.querySelector("div#content > h1")!.text;
+      var results = document.querySelector("div#content > h1")?.text ?? "";
 
       Future.microtask(() {
         try {
@@ -474,7 +399,7 @@ class NhentaiNetwork {
       return Res(
           removeNullValue(List.generate(
               comicDoms.length, (index) => parseComic(comicDoms[index]))),
-          subData: (int.parse(results.nums) / comicDoms.length).ceil());
+          subData: ((int.tryParse(results.nums) ?? comicDoms.length * page) / comicDoms.length).ceil());
     } catch (e, s) {
       LogManager.addLog(LogLevel.error, "Data Analyse", "$e\n$s");
       return Res(null, errorMessage: "Failed to Parse Data: $e");

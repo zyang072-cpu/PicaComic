@@ -86,11 +86,15 @@ class _AppWebviewState extends State<AppWebview> {
             ), items: [
               PopupMenuItem(
                 child: Text("在浏览器中打开".tl),
-                onTap: () async => launchUrlString((await controller?.getUrl())!.path),
+                onTap: () async {
+                  final url = (await controller?.getUrl())?.toString() ?? widget.initialUrl;
+                  await launchUrlString(url, mode: LaunchMode.externalApplication);
+                },
               ),
               PopupMenuItem(
                 child: Text("复制链接".tl),
-                onTap: () async => Clipboard.setData(ClipboardData(text: (await controller?.getUrl())!.path)),
+                onTap: () async => Clipboard.setData(ClipboardData(
+                    text: (await controller?.getUrl())?.toString() ?? widget.initialUrl)),
               ),
               PopupMenuItem(
                 child: Text("重新加载".tl),
@@ -103,6 +107,11 @@ class _AppWebviewState extends State<AppWebview> {
     ];
 
     Widget body = InAppWebView(
+      initialSettings: InAppWebViewSettings(
+        javaScriptEnabled: true,
+        domStorageEnabled: true,
+        useShouldOverrideUrlLoading: true,
+      ),
       initialUrlRequest: URLRequest(url: WebUri(widget.initialUrl)),
       onTitleChanged: (c, t){
         if(mounted){

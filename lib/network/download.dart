@@ -1,6 +1,11 @@
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'package:path/path.dart' as p;
+import 'package:uuid/uuid.dart';
+import 'package:pica_comic/network/local_comic.dart';
+import 'package:pica_comic/tools/local_comic_import.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -59,6 +64,7 @@ class DownloadManager with _DownloadDb implements Listenable {
 
   ///是否初始化
   bool _runInit = false;
+  bool _importingLocal = false;
 
   @override
   Database? _db;
@@ -111,6 +117,7 @@ class DownloadManager with _DownloadDb implements Listenable {
 
   ///更换下载目录
   Future<String> updatePath(String newPath, {bool transform = true}) async {
+    if (_importingLocal) return '请等待本地漫画导入完成';
     if (transform) {
       var source = Directory(path!);
       final appPath = await getApplicationSupportDirectory();
@@ -316,13 +323,49 @@ class DownloadManager with _DownloadDb implements Listenable {
     return _getComicWithDb(id);
   }
 
+  Future<LocalDownloadedComic> importLocalComic(
+      String source, String title, {required bool archive}) async {
+    if (_importingLocal) throw StateError('正在导入本地漫画');
+    _importingLocal = true;
+    Directory? workspace;
+    try {
+      final library = path!;
+      final prepared = await Isolate.run(() => archive
+          ? LocalComicImporter.fromArchive(source, library)
+          : LocalComicImporter.fromDirectory(source, library));
+      workspace = Directory(p.dirname(prepared.directory));
+      final id = 'local_' + const Uuid().v4();
+      final destination = Directory(p.join(library, id));
+      final comic = LocalDownloadedComic(id, title, prepared.chapters, prepared.size);
+      await Directory(prepared.directory).rename(destination.path);
+      try {
+        _addToDb(comic, id);
+      } catch (_) {
+        await destination.delete(recursive: true);
+        rethrow;
+      }
+      comic.directory = id;
+      notifyListeners();
+      return comic;
+    } finally {
+      try {
+        if (workspace != null && await workspace.exists()) await workspace.delete(recursive: true);
+      } catch (error) {
+        Log.error('Local import', 'Failed to clean import workspace: $error');
+      } finally {
+        _importingLocal = false;
+      }
+    }
+  }
+
   ///删除已下载的漫画
   Future<void> delete(List<String> ids) async {
     for (var id in ids) {
-      _deleteFromDb(id);
       var comic = Directory("$path/${getDirectory(id)}");
+      _deleteFromDb(id);
+      _DownloadDb._cache.remove(id);
       try {
-        comic.delete(recursive: true);
+        await comic.delete(recursive: true);
       } catch (e) {
         if (e is PathNotFoundException) {
           //忽略
@@ -558,7 +601,9 @@ extension AddDownloadExt on DownloadManager {
 DownloadedItem? _getComicFromJson(String id, String json, DateTime time, [String? directory]) {
   DownloadedItem comic;
   try {
-    if (id.contains('-')) {
+    if (id.startsWith('local_') && jsonDecode(json)['kind'] == 'local') {
+      comic = LocalDownloadedComic.fromJson(jsonDecode(json));
+    } else if (id.contains('-')) {
       comic = CustomDownloadedItem.fromJson(jsonDecode(json));
     } else if (id.startsWith("jm")) {
       comic = DownloadedJmComic.fromMap(jsonDecode(json));

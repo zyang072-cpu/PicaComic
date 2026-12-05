@@ -343,6 +343,35 @@ class NhentaiReadingData extends ReadingData {
   FavoriteType get favoriteType => FavoriteType.nhentai;
 }
 
+class LocalReadingData extends ReadingData {
+  LocalReadingData(this.comic);
+  final LocalDownloadedComic comic;
+  @override
+  String get id => comic.id;
+  @override
+  String get title => comic.name;
+  @override
+  String get downloadId => comic.id;
+  @override
+  String get sourceKey => '_local';
+  @override
+  ComicType get type => ComicType.other;
+  @override
+  bool get hasEp => true;
+  @override
+  Map<String, String> get eps => {
+    for (var i = 0; i < comic.eps.length; i++) '$i': comic.eps[i]
+  };
+  @override
+  FavoriteType get favoriteType => const FavoriteType(-10000);
+  @override
+  Future<Res<List<String>>> loadEpNetwork(int ep) async =>
+      const Res.error('本地漫画文件不存在');
+  @override
+  Stream<DownloadProgress> loadImageNetwork(int ep, int page, String url) =>
+      Stream.error(StateError('本地漫画文件不存在'));
+}
+
 class CustomReadingData extends ReadingData{
   CustomReadingData(this.id, this.title, this.source, this.eps);
 

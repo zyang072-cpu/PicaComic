@@ -1,4 +1,6 @@
-Deprecated, use new project: [venera](https://github.com/venera-app/venera).
+本仓库正在维护 Pica Comic 的兼容性修复和本地漫画导入功能，详见 [维护说明](MAINTENANCE.md)。
+
+以下为原项目说明。原项目已停止更新。
 
 # Pica Comic
 

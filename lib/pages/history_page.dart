@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:pica_comic/network/download.dart';
+import 'package:pica_comic/pages/download_page.dart';
 import 'package:pica_comic/network/eh_network/eh_main_network.dart';
 import 'package:pica_comic/network/jm_network/jm_image.dart';
 import 'package:pica_comic/network/picacg_network/models.dart';
@@ -201,6 +203,16 @@ class _HistoryPageState extends State<HistoryPage> {
 }
 
 void toComicPageWithHistory(BuildContext context, History history) {
+  if (history.type == HistoryType.local) {
+    DownloadManager().getComicOrNull(history.target).then((comic) {
+      if (comic == null) {
+        showToast(message: '本地漫画已删除');
+      } else {
+        comic.read();
+      }
+    });
+    return;
+  }
   var source = history.type.comicSource;
   if (source == null) {
     showToast(message: "Comic Source Not Found");

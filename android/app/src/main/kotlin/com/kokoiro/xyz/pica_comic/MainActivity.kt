@@ -17,12 +17,18 @@ import androidx.core.content.ContextCompat
 import com.google.android.gms.common.GoogleApiAvailability
 
 class MainActivity: FlutterFragmentActivity() {
+    private val comicDirectoryPicker = ComicDirectoryPicker(this)
     var volumeListen = VolumeListen()
     var listening = false
 
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         GeneratedPluginRegistrant.registerWith(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pica_comic/local_import")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "pickDirectory") comicDirectoryPicker.pick(result)
+                else result.notImplemented()
+            }
 
         val channel = EventChannel(flutterEngine.dartExecutor.binaryMessenger, "com.kokoiro.xyz.pica_comic/volume")
         channel.setStreamHandler(
@@ -79,7 +85,7 @@ class MainActivity: FlutterFragmentActivity() {
             if(call.method == "link") {
                 val intent = Intent(
                     android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
-                    Uri.parse("package:com.github.wgh136.pica_comic"),
+                    Uri.parse("package:$packageName"),
                 )
                 startActivity(intent)
                 res.success(null)
@@ -89,7 +95,7 @@ class MainActivity: FlutterFragmentActivity() {
                 } else {
                     Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                 }
-                intent.data = Uri.parse("package:com.github.wgh136.pica_comic")
+                intent.data = Uri.parse("package:$packageName")
                 startActivity(intent)
                 res.success(null)
             } else if(call.method == "files_check") {
@@ -103,6 +109,11 @@ class MainActivity: FlutterFragmentActivity() {
             }
 
         }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        comicDirectoryPicker.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

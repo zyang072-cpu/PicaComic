@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 import 'package:pica_comic/components/components.dart';
 import 'package:pica_comic/foundation/app.dart';
 import 'package:pica_comic/tools/app_links.dart';
@@ -29,8 +30,16 @@ void openTool() {
         ListTile(
           leading: const Icon(Icons.image_search_outlined),
           title: Text("图片搜索 [搜图bot酱]".tl),
+          subtitle: const Text('使用系统浏览器打开'),
+          trailing: const Icon(Icons.open_in_new),
           onTap: () async {
             App.globalBack();
+            if (App.isMobile) {
+              final opened = await launchUrlString(
+                  'https://soutubot.moe/', mode: LaunchMode.externalApplication);
+              if (!opened) showToast(message: '无法打开浏览器');
+              return;
+            }
             if (App.isMobile) {
               App.mainNavigatorKey?.currentContext?.to(
                 () => AppWebview(
