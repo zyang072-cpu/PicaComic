@@ -1,7 +1,7 @@
 # Pica Comic 维护分支
 
-基于 wgh136/PicaComic 的 master（155cf0c），保留原项目的 GPL-3.0 许可。
-当前本地分支为 codex/maintenance，版本 4.0.7+407。
+维护版基于 wgh136/PicaComic 的 master（`155cf0c`），沿用仓库的 [MIT 许可证](LICENSE)。
+维护者使用 OpenAI Codex 排查问题、修改代码、编写回归测试并构建安卓安装包。当前维护分支为 `codex/maintenance`，版本为 `4.0.7+407`。
 
 ## 4.0.7 的搜图与 Pixiv
 
