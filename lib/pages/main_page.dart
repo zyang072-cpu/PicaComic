@@ -8,6 +8,7 @@ import 'package:pica_comic/tools/app_links.dart';
 import 'package:pica_comic/tools/background_service.dart';
 import 'package:pica_comic/tools/translations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../comic_source/comic_source.dart';
 import 'category_page.dart';
 import 'explore_page.dart';
 import 'favorites/main_favorites_page.dart';
@@ -88,6 +89,13 @@ class MainPageState extends State<MainPage> {
         ),
         const AllCategoryPage(),
       ];
+
+  Widget _sourcePage(int index) => ValueListenableBuilder<int>(
+    valueListenable: ComicSource.pageRevision,
+    builder: (_, revision, __) => NaviPaddingWidget(
+      child: KeyedSubtree(key: ValueKey((index, revision)), child: _pages[index]),
+    ),
+  );
 
   void _login() {
     network.updateProfile().then((res) {
@@ -248,7 +256,7 @@ class MainPageState extends State<MainPage> {
             preventRebuild: false,
             isRootRoute: true,
             builder: (context) {
-              return NaviPaddingWidget(child: _pages[index]);
+              return _sourcePage(index);
             },
           ),
         );
@@ -259,7 +267,7 @@ class MainPageState extends State<MainPage> {
                 preventRebuild: false,
                 isRootRoute: true,
                 builder: (context) {
-                  return NaviPaddingWidget(child: _pages[index]);
+                  return _sourcePage(index);
                 }),
             (route) => false);
       },

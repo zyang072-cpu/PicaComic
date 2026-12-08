@@ -30,7 +30,7 @@ class _ExplorePageState extends State<ExplorePage>
   @override
   void initState() {
     pages = appdata.appSettings.explorePages;
-    var all = ComicSource.sources.map((e) => e.explorePages).expand((e) => e.map((e) => e.title)).toList();
+    var all = ComicSource.enabledSources.map((e) => e.explorePages).expand((e) => e.map((e) => e.title)).toList();
     pages = pages.where((e) => all.contains(e)).toList();
     if(pages.isEmpty && appdata.appSettings.explorePages.isNotEmpty) {
       if(appdata.appSettings.explorePages.first.isNum) {
@@ -47,7 +47,14 @@ class _ExplorePageState extends State<ExplorePage>
     super.initState();
   }
 
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
   void refresh() {
+    if (pages.isEmpty) return;
     int page = controller.index;
     String currentPageId = pages[page];
     StateController.find<SimpleController>(tag: currentPageId).refresh();
@@ -70,6 +77,7 @@ class _ExplorePageState extends State<ExplorePage>
 
   @override
   Widget build(BuildContext context) {
+    if (pages.isEmpty) return const Center(child: Text('没有已启用的探索页面'));
     Widget tabBar = Material(
       child: FilledTabBar(
         tabs: pages.map((e) => buildTab(e)).toList(),
@@ -171,7 +179,7 @@ class _SingleExplorePageState extends StateWithController<_SingleExplorePage> {
   @override
   void initState() {
     super.initState();
-    for (var source in ComicSource.sources) {
+    for (var source in ComicSource.enabledSources) {
       for (var d in source.explorePages) {
         if (d.title == widget.title) {
           data = d;

@@ -4,11 +4,90 @@ import 'package:pica_comic/base.dart';
 import 'package:pica_comic/comic_source/built_in/pixiv.dart';
 import 'package:pica_comic/comic_source/comic_source.dart';
 import 'package:pica_comic/pages/comic_page.dart';
+import 'package:pica_comic/pages/explore_page.dart';
+import 'package:pica_comic/pages/category_page.dart';
 import 'package:pica_comic/pages/nhentai/comic_page.dart';
 import 'package:pica_comic/pages/reader/comic_reading_page.dart';
 import 'package:pica_comic/tools/app_links.dart';
 
 void main() {
+  testWidgets(
+      'disabled sources stay hidden in exploration and categories with old settings',
+      (tester) async {
+    final old = List<String>.of(appdata.settings);
+    final sources = ComicSource.sources;
+    addTearDown(() {
+      appdata.settings.setAll(0, old);
+      ComicSource.sources = sources;
+    });
+    ComicSource.sources = [...ComicSource.builtIn];
+    appdata.settings[82] = '0000000';
+    appdata.settings[77] = 'nhentai,Pixiv 关注动态';
+    appdata.settings[67] = 'nhentai';
+    await tester
+        .pumpWidget(const MaterialApp(home: Scaffold(body: ExplorePage())));
+    expect(find.text('没有已启用的探索页面'), findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsNothing);
+    await tester
+        .pumpWidget(const MaterialApp(home: Scaffold(body: AllCategoryPage())));
+    expect(find.text('没有已启用的分类页面'), findsOneWidget);
+    expect(find.text('nhentai'), findsNothing);
+  });
+
+  test(
+      'display lists honor source flags even if the old registry is still loaded',
+      () {
+    final old = appdata.settings[82];
+    final originalSources = ComicSource.sources;
+    addTearDown(() {
+      appdata.settings[82] = old;
+      ComicSource.sources = originalSources;
+    });
+    ComicSource.sources = [...ComicSource.builtIn];
+    appdata.settings[82] = '0000001';
+    expect(ComicSource.enabledSources.map((e) => e.key), [pixivSourceKey]);
+    expect(getFavoriteDataOrNull('jm'), isNull);
+    expect(getFavoriteDataOrNull(pixivSourceKey), isNotNull);
+    appdata.appSettings.setComicSourceEnabled(pixivSourceKey, false);
+    expect(ComicSource.enabledSources, isEmpty);
+    expect(getFavoriteDataOrNull(pixivSourceKey), isNull);
+  });
+
+  test(
+      'Pixiv personal feeds preserve server order and honor bookmark pagination',
+      () {
+    Map<String, Object> work(String id) =>
+        {'id': id, 'title': id, 'url': 'cover', 'illustType': 0};
+    final result = PixivWorks.followResult({
+      'page': {
+        'ids': ['2', '1'],
+        'isLastPage': true
+      },
+      'thumbnails': {
+        'illust': [work('1'), work('2'), work('3')]
+      }
+    }, 3);
+    expect(result.data.map((e) => e.id), ['2', '1']);
+    expect(result.subData, 3);
+    expect(
+        PixivWorks.bookmarkResult({
+          'works': [work('1')],
+          'total': 49
+        }, 1)
+            .subData,
+        2);
+    expect(PixivWorks.sessionUser('123_example'), '123');
+    expect(PixivWorks.sessionUser('123_example; incr'), isNull);
+    expect(
+        (pixiv.explorePages.map((e) => e.title)), ['Pixiv 主页', 'Pixiv 关注动态']);
+  });
+
+  test('personal Pixiv feeds give a login prompt for guests', () async {
+    expect((await PixivWorks.following(1)).errorMessage, contains('登录'));
+    expect(
+        (await PixivWorks.bookmarks(1, 'hide')).errorMessage, contains('登录'));
+  });
+
   test(
       'recognized work links open details; other destinations remain web pages',
       () {

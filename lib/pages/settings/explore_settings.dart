@@ -2,7 +2,7 @@ part of pica_settings;
 
 Widget buildExploreSettings(BuildContext context, bool popUp) {
   var searchSource = <String>[];
-  for(var source in ComicSource.sources){
+  for(var source in ComicSource.enabledSources){
     searchSource.add(source.key);
   }
 
@@ -55,11 +55,12 @@ Widget buildExploreSettings(BuildContext context, bool popUp) {
         settingsIndex: 61,
         icon: const Icon(Icons.image),
       ),
-      SelectSetting(
+      if (searchSource.isNotEmpty) SelectSetting(
         leading: const Icon(Icons.search),
         title: "默认搜索源".tl,
         values: searchSource,
-        initialValue: searchSource.indexOf(appdata.appSettings.initialSearchTarget),
+        initialValue: searchSource.contains(appdata.appSettings.initialSearchTarget)
+            ? searchSource.indexOf(appdata.appSettings.initialSearchTarget) : 0,
         onChanged: (i) {
           appdata.appSettings.initialSearchTarget = searchSource[i];
           appdata.updateSettings();
@@ -226,7 +227,7 @@ Widget buildExploreSettings(BuildContext context, bool popUp) {
 
 Map<String, String> categoryPages(){
   return {
-    for(var source in ComicSource.sources)
+    for(var source in ComicSource.enabledSources)
       if(source.categoryData != null)
         source.categoryData!.key: source.categoryData!.title
   };
@@ -234,7 +235,7 @@ Map<String, String> categoryPages(){
 
 Map<String, String> networkFavorites(){
   return {
-    for(var source in ComicSource.sources)
+    for(var source in ComicSource.enabledSources)
       if(source.favoriteData != null)
         source.key: source.favoriteData!.title
   };

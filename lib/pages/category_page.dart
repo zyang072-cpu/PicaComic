@@ -19,13 +19,14 @@ class AllCategoryPage extends StatelessWidget {
       init: SimpleController(),
       builder: (controller) {
         var categories = appdata.appSettings.categoryPages;
-        var allCategories = ComicSource.sources
+        var allCategories = ComicSource.enabledSources
             .map((e) => e.categoryData?.key)
             .where((element) => element != null)
             .map((e) => e!)
             .toList();
         categories = categories.where((element) => allCategories.contains(element)).toList();
 
+        if (categories.isEmpty) return const Center(child: Text('没有已启用的分类页面'));
         return Material(
           child: DefaultTabController(
             length: categories.length,
@@ -70,7 +71,7 @@ class CategoryPage extends StatelessWidget {
   CategoryData get data => getCategoryDataWithKey(category);
 
   String findComicSourceKey() {
-    for (var source in ComicSource.sources) {
+    for (var source in ComicSource.enabledSources) {
       if (source.categoryData?.key == category) {
         return source.key;
       }

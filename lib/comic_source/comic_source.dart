@@ -56,6 +56,10 @@ class ComicSource {
   static final builtIn = [picacg, ehentai, jm, hitomi, htManga, nhentai, pixiv];
 
   static List<ComicSource> sources = [];
+  static final pageRevision = ValueNotifier<int>(0);
+
+  static Iterable<ComicSource> get enabledSources => sources.where(
+      (source) => !builtInSources.contains(source.key) || appdata.appSettings.isComicSourceEnabled(source.key));
 
   static ComicSource? find(String key) =>
       sources.firstWhereOrNull((element) => element.key == key);
@@ -69,7 +73,7 @@ class ComicSource {
         var s = builtIn.firstWhere((e) => e.key == source);
         sources.add(s);
         await s.loadData();
-        s.initData?.call(s);
+        await s.initData?.call(s);
       }
     }
     final path = "${App.dataPath}/comic_source";
@@ -290,7 +294,7 @@ class AccountConfig {
 
   final String? registerWebsite;
 
-  final void Function() logout;
+  final FutureOr<void> Function() logout;
 
   final bool allowReLogin;
 

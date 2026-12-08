@@ -128,10 +128,11 @@ class AccountsPage extends StatelessWidget {
         }
         yield ListTile(
           title: Text("退出登录".tl),
-          onTap: () {
+          onTap: () async {
+            await element.account?.logout();
             element.data["account"] = null;
-            element.account?.logout();
-            element.saveData();
+            await element.saveData();
+            ComicSource.pageRevision.value++;
             logic.update();
           },
           trailing: const Icon(Icons.logout),

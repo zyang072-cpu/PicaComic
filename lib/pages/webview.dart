@@ -5,6 +5,7 @@ import 'package:desktop_webview_window/desktop_webview_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:pica_comic/base.dart';
 import 'package:pica_comic/components/components.dart';
 import 'package:pica_comic/foundation/app.dart';
 import 'package:pica_comic/foundation/ui_mode.dart';
@@ -74,6 +75,25 @@ class _AppWebviewState extends State<AppWebview> {
   double _progress = 0;
   bool _newWindow = true;
   bool _openingComic = false;
+  static String? _appliedProxy;
+  late final Future<void> _proxyReady = _configureAndroidProxy();
+
+  Future<void> _configureAndroidProxy() async {
+    if (!App.isAndroid) return;
+    final manual = appdata.settings[8].trim();
+    final proxy = manual.isEmpty || manual == '0' ? null : manual;
+    if (proxy == _appliedProxy) return;
+    if (!await WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+      throw StateError('当前 Android System WebView 不支持应用代理，请更新 WebView 或使用系统 VPN');
+    }
+    final manager = ProxyController.instance();
+    if (proxy == null) {
+      await manager.clearProxyOverride();
+    } else {
+      await manager.setProxyOverride(settings: ProxySettings(proxyRules: [ProxyRule(url: proxy)]));
+    }
+    _appliedProxy = proxy;
+  }
 
   bool _openComic(String? value) {
     if (!widget.browseResults || value == null || !mounted ||
@@ -197,12 +217,20 @@ class _AppWebviewState extends State<AppWebview> {
       },
     );
 
+    final webView = body;
+    body = FutureBuilder<void>(future: _proxyReady, builder: (context, snapshot) {
+      if (snapshot.hasError) return Center(child: Text('内置浏览器代理设置失败：${snapshot.error}'));
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      return webView;
+    });
     body = Stack(
       children: [
         Positioned.fill(child: body),
-        if(_progress < 1.0)
-          const Positioned.fill(child: Center(
-              child: CircularProgressIndicator()))
+        if(controller != null && _progress < 1.0)
+          const Positioned.fill(child: IgnorePointer(child: Center(
+              child: CircularProgressIndicator())))
       ],
     );
 

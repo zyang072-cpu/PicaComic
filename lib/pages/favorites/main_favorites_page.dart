@@ -87,6 +87,16 @@ class FavoritesPage extends StatelessWidget with _LocalFavoritesManager {
   }
 
   Widget buildPage(BuildContext context) {
+    if (controller.isNetwork == true &&
+        getFavoriteDataOrNull(controller.networkData?.key ?? '') == null) {
+      controller.current = null;
+      controller.isNetwork = null;
+      controller.networkData = null;
+      controller.selectingFolder = true;
+      controller.selectedComics.clear();
+      appdata.implicitData[0] = '1;;';
+      appdata.writeImplicitData();
+    }
     return LayoutBuilder(
         builder: (context, constrains) => Stack(
               children: [

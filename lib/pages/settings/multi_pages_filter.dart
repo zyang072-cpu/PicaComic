@@ -21,7 +21,7 @@ class _MultiPagesFilterState extends State<MultiPagesFilter> {
   @override
   void initState() {
     keys = appdata.settings[widget.settingsIndex].split(",");
-    keys.remove("");
+    keys.removeWhere((key) => !widget.pages.containsKey(key));
     super.initState();
   }
 

@@ -302,7 +302,8 @@ class _ComicSourceSettingsState extends State<ComicSourceSettings> {
     var comicSource = await ComicSourceParser().createAndParse(js, fileName);
     ComicSource.sources.add(comicSource);
     _addAllPagesWithComicSource(comicSource);
-    appdata.updateSettings();
+    ComicSource.pageRevision.value++;
+    await appdata.updateSettings();
     MyApp.updater?.call();
   }
 }
@@ -417,18 +418,22 @@ class _BuiltInSourcesState extends State<_BuiltInSources> {
         onChanged: (v) async {
           if (isLoading) return;
           isLoading = true;
-          appdata.appSettings.setComicSourceEnabled(key, v);
-          await appdata.updateSettings();
-          if(!v) {
-            ComicSource.sources.removeWhere((e) => e.key == key);
-            _validatePages();
-          } else {
-            var source = ComicSource.builtIn.firstWhere((e) => e.key == key);
-            ComicSource.sources.add(source);
-            source.loadData();
-            _addAllPagesWithComicSource(source);
+          try {
+            appdata.appSettings.setComicSourceEnabled(key, v);
+            if(!v) {
+              ComicSource.sources.removeWhere((e) => e.key == key);
+            } else {
+              var source = ComicSource.builtIn.firstWhere((e) => e.key == key);
+              ComicSource.sources.add(source);
+              await source.loadData();
+              await source.initData?.call(source);
+              _addAllPagesWithComicSource(source);
+            }
+            ComicSource.pageRevision.value++;
+            await appdata.updateSettings();
+          } finally {
+            isLoading = false;
           }
-          isLoading = false;
           if (mounted) {
             setState(() {});
             context.findAncestorStateOfType<_ComicSourceSettingsState>()
@@ -507,6 +512,4 @@ void _addAllPagesWithComicSource(ComicSource source) {
   appdata.appSettings.explorePages = explorePages.toSet().toList();
   appdata.appSettings.categoryPages = categoryPages.toSet().toList();
   appdata.appSettings.networkFavorites = networkFavorites.toSet().toList();
-
-  appdata.updateSettings();
 }

@@ -255,15 +255,15 @@ class _ComicPageImpl extends BaseComicPage<ComicInfoData> {
 
   @override
   void openFavoritePanel() {
+    final writable = comicSource!.favoriteData?.addOrDelFavorite != null && comicSource!.isLogin;
     favoriteComic(FavoriteComicWidget(
-      havePlatformFavorite:
-          comicSource!.favoriteData != null && comicSource!.isLogin,
-      needLoadFolderData: comicSource!.favoriteData?.multiFolder ?? false,
+      havePlatformFavorite: writable,
+      needLoadFolderData: writable && (comicSource!.favoriteData?.multiFolder ?? false),
       folders: {
         if (!(comicSource!.favoriteData?.multiFolder ?? false))
           '0': comicSource!.name
       },
-      foldersLoader: comicSource?.favoriteData?.loadFolders == null
+      foldersLoader: !writable || comicSource?.favoriteData?.loadFolders == null
           ? null
           : () => comicSource!.favoriteData!.loadFolders!(data!.comicId),
       initialFolder:

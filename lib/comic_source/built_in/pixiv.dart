@@ -2,6 +2,14 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart'
+    show CookieManager;
+import 'package:pica_comic/components/components.dart';
+import 'package:pica_comic/foundation/app.dart';
+import 'package:pica_comic/foundation/log.dart';
+import 'package:pica_comic/pages/webview.dart';
 import 'package:html/parser.dart' as html;
 import 'package:pica_comic/comic_source/comic_source.dart';
 import 'package:pica_comic/network/base_comic.dart';
@@ -11,11 +19,48 @@ import 'package:pica_comic/network/res.dart';
 const _referer = 'https://www.pixiv.net/';
 const pixivSourceKey = 'pixiv_artworks';
 
-final pixiv = ComicSource.named(
+final ComicSource pixiv = ComicSource.named(
   name: 'Pixiv',
   key: pixivSourceKey,
   filePath: 'built-in',
   idMatcher: RegExp(r'^\d+$'),
+  initData: (source) async {
+    if (App.isMobile &&
+        source.isLogin &&
+        PixivWorks.sessionUser(await PixivWorks._webSession()) !=
+            source.data['account']) {
+      source.data.remove('account');
+      await source.saveData();
+    }
+  },
+  account: AccountConfig.named(
+    onLogin: PixivWorks.login,
+    logout: PixivWorks.logout,
+    allowReLogin: false,
+  ),
+  explorePages: [
+    ExplorePageData.named(
+        title: 'Pixiv 主页',
+        type: ExplorePageType.override,
+        overridePageBuilder: (context) => Center(
+                child: FilledButton.icon(
+              icon: const Icon(Icons.home_outlined),
+              label: const Text('打开 Pixiv 主页'),
+              onPressed: () => PixivWorks.openHome(context),
+            ))),
+    ExplorePageData.named(
+        title: 'Pixiv 关注动态',
+        type: ExplorePageType.multiPageComicList,
+        loadPage: PixivWorks.following),
+  ],
+  favoriteData: FavoriteData(
+      key: pixivSourceKey,
+      title: 'Pixiv 收藏',
+      multiFolder: true,
+      loadFolders: ([id]) async => pixiv.isLogin
+          ? const Res({'show': '公开收藏', 'hide': '非公开收藏'})
+          : const Res.error('请先到「账号管理 → Pixiv」登录'),
+      loadComic: PixivWorks.bookmarks),
   searchPageData: SearchPageData.named(
     searchOptions: [
       SearchOptions(
@@ -42,26 +87,192 @@ class PixivWorks {
     responseType: ResponseType.plain,
   ));
 
-  static Future<Res<T>> _load<T>(
-      Uri uri, Res<T> Function(dynamic) parse) async {
+  static const _loginHint = '请到「账号管理 → Pixiv」登录后重试';
+  static const _site = 'www.pixiv.net';
+
+  // Only the official webview holds the session. Source backups store the user ID.
+  static Future<String?> _webSession() async {
+    if (!App.isMobile) return null;
     try {
-      await setNetworkProxy();
-      final response = await _client.getUri<String>(uri);
-      final json = jsonDecode(response.data ?? '');
-      if (json['error'] == true) {
-        return Res.error(json['message']?.toString() ?? 'Pixiv 无法访问该作品');
+      final cookie = await CookieManager.instance()
+          .getCookie(url: WebUri(_referer), name: 'PHPSESSID');
+      return cookie?.value?.toString();
+    } on PlatformException {
+      Log.warning('Pixiv', '无法读取内置浏览器会话');
+      return null;
+    }
+  }
+
+  static String? sessionUser(String? value) =>
+      RegExp(r'^([1-9][0-9]*)_[A-Za-z0-9%._-]+$')
+          .firstMatch(value ?? '')
+          ?.group(1);
+
+  static Future<void> login(BuildContext context) async {
+    if (!App.isMobile) {
+      showToast(message: '当前版本的 Pixiv 账号登录支持安卓和 iOS');
+      return;
+    }
+    final result = await App.to<bool>(
+        context,
+        () => Builder(
+            builder: (page) => AppWebview(
+                initialUrl:
+                    'https://accounts.pixiv.net/login?return_to=https%3A%2F%2Fwww.pixiv.net%2F',
+                onPageLoaded: (url, _) async {
+                  final uri = Uri.tryParse(url);
+                  if (uri?.scheme != 'https' || uri?.host != _site) return;
+                  if (sessionUser(await _webSession()) != null &&
+                      page.mounted &&
+                      ModalRoute.of(page)?.isCurrent == true)
+                    Navigator.pop(page, true);
+                })));
+    if (result == true) await _confirmSession();
+  }
+
+  static Future<void> _confirmSession() async {
+    final cookie = await _webSession();
+    final uid = sessionUser(cookie);
+    if (uid == null) {
+      if (pixiv.isLogin) {
+        pixiv.data.remove('account');
+        await pixiv.saveData();
+        ComicSource.pageRevision.value++;
       }
-      return parse(json['body']);
+      return;
+    }
+    final checked = await _load(
+        '登录验证',
+        _feedUri(1),
+        (body) => body is Map && body['thumbnails'] is Map
+            ? const Res(true)
+            : const Res<bool>.error('登录验证失败'),
+        session: cookie);
+    if (checked.error) {
+      showToast(message: checked.errorMessageWithoutNull);
+      return;
+    }
+    pixiv.data['account'] = uid;
+    await pixiv.saveData();
+    ComicSource.pageRevision.value++;
+  }
+
+  static Future<void> logout() async {
+    if (!App.isMobile) return;
+    final manager = CookieManager.instance();
+    for (final host in [_site, 'accounts.pixiv.net']) {
+      final url = WebUri('https://$host/');
+      await manager.deleteCookies(url: url, domain: '.pixiv.net');
+      await manager.deleteCookies(url: url, domain: host);
+    }
+  }
+
+  static Future<void> openHome(BuildContext context) async {
+    if (!App.isMobile && !App.isMacOS) {
+      if (await DesktopWebview.isAvailable())
+        DesktopWebview(initialUrl: _referer).open();
+      return;
+    }
+    await App.to(context,
+        () => const AppWebview(initialUrl: _referer, browseResults: true));
+    if (App.isMobile &&
+        sessionUser(await _webSession()) != pixiv.data['account']) {
+      await _confirmSession();
+    }
+  }
+
+  static Future<Res<T>> _load<T>(
+      String operation, Uri uri, Res<T> Function(dynamic) parse,
+      {String? session, bool requiresLogin = false}) async {
+    Log.info('Pixiv', '$operation 开始');
+    try {
+      final account = pixiv.data['account'];
+      if (session == null && account != null) {
+        final cookie = await _webSession();
+        if (sessionUser(cookie) == account) session = cookie;
+      }
+      if (requiresLogin && session == null) {
+        Log.info('Pixiv', '$operation 缺少有效登录会话');
+        return const Res.error(_loginHint);
+      }
+      await setNetworkProxy();
+      final response = await _client.getUri<String>(uri,
+          options: Options(
+            followRedirects: false,
+            headers: {if (session != null) 'Cookie': 'PHPSESSID=$session'},
+          ));
+      final json = jsonDecode(response.data ?? '');
+      if (json is! Map || json['error'] == true) {
+        Log.warning('Pixiv', '$operation 被站点拒绝 (HTTP ${response.statusCode})');
+        return Res.error(requiresLogin
+            ? _loginHint
+            : (json is Map ? json['message']?.toString() : null) ??
+                'Pixiv 返回异常');
+      }
+      final result = parse(json['body']);
+      Log.info('Pixiv',
+          '$operation HTTP ${response.statusCode} ${result.error ? '数据不完整' : '成功'}');
+      return result;
     } on DioException catch (e) {
       final status = e.response?.statusCode;
+      Log.warning('Pixiv', '$operation ${e.type.name} HTTP ${status ?? "无响应"}');
       return Res.error(status == null
-          ? '无法连接 Pixiv（${e.type.name}）'
-          : 'Pixiv 返回 HTTP $status');
-    } on FormatException catch (e) {
-      return Res.error(e.message);
-    } catch (_) {
+          ? '无法连接 Pixiv（${e.type.name}），请检查网络或应用代理'
+          : 'Pixiv 返回 HTTP $status${status == 401 ? '，$_loginHint' : ''}');
+    } on FormatException {
+      Log.warning('Pixiv', '$operation 响应不是有效的 JSON');
+      return const Res.error('Pixiv 返回了网页或无效数据，可在「探索 → Pixiv 主页」查看网站提示');
+    } catch (e) {
+      Log.warning('Pixiv', '$operation ${e.runtimeType}');
       return const Res.error('无法解析 Pixiv 返回的数据');
     }
+  }
+
+  static Uri _feedUri(int page) => Uri.https(
+      _site, '/ajax/follow_latest/illust', {'p': '$page', 'mode': 'all'});
+
+  static Future<Res<List<BaseComic>>> following(int page) =>
+      _load('关注动态', _feedUri(page), (body) => followResult(body, page),
+          requiresLogin: true);
+
+  static Res<List<BaseComic>> followResult(dynamic body, int page) {
+    final rows = body['thumbnails']['illust'] as List;
+    final ids = body['page']?['ids'] as List?;
+    final byId = {
+      for (final row in rows.whereType<Map>()) row['id'].toString(): row
+    };
+    final ordered = ids == null
+        ? rows
+        : ids.map((id) => byId[id.toString()]).whereType<Map>().toList();
+    return Res(_works(ordered),
+        subData: ordered.isEmpty || body['page']?['isLastPage'] == true
+            ? page
+            : null);
+  }
+
+  static Future<Res<List<BaseComic>>> bookmarks(int page,
+      [String? folder]) async {
+    final uid = pixiv.data['account'];
+    if (uid is! String || !_validId(uid)) return const Res.error(_loginHint);
+    final uri = Uri.https(_site, '/ajax/user/$uid/illusts/bookmarks', {
+      'tag': '',
+      'offset': '${(page - 1) * 48}',
+      'limit': '48',
+      'rest': folder == 'hide' ? 'hide' : 'show'
+    });
+    return _load('收藏', uri, (body) => bookmarkResult(body, page),
+        requiresLogin: true);
+  }
+
+  static Res<List<BaseComic>> bookmarkResult(dynamic body, int page) {
+    final rows = body['works'] as List;
+    final total = body['total'];
+    return Res(_works(rows),
+        subData: rows.isEmpty
+            ? page
+            : total is int
+                ? (total / 48).ceil()
+                : null);
   }
 
   static Future<Res<List<BaseComic>>> search(
@@ -79,12 +290,20 @@ class PixivWorks {
       's_mode': 's_tag',
       'type': manga ? 'manga' : 'all'
     });
-    return _load(uri, (body) => searchResult(body, manga, page));
+    return _load('搜索', uri, (body) => searchResult(body, manga, page));
   }
 
   static Res<List<BaseComic>> searchResult(dynamic body, bool manga, int page) {
     final section = body[manga ? 'manga' : 'illustManga'];
     final rows = section['data'] as List;
+    final last = section['lastPage'];
+    final total = section['total'];
+    final maxPage =
+        last is int ? last : (total is int ? (total / 60).ceil() : null);
+    return Res(_works(rows), subData: rows.isEmpty ? page : maxPage);
+  }
+
+  static List<BaseComic> _works(List rows) {
     final works = <CustomComic>[];
     for (final row in rows.whereType<Map>()) {
       if (row['isMasked'] == true ||
@@ -97,22 +316,18 @@ class PixivWorks {
           row['userName'] ?? '',
           row['url'],
           row['id'].toString(),
-          List<String>.from(row['tags'] ?? []),
+          (row['tags'] as List? ?? []).whereType<String>().toList(),
           '${row['pageCount'] ?? 1} P',
           pixivSourceKey));
     }
-    final last = section['lastPage'];
-    final total = section['total'];
-    final maxPage =
-        last is int ? last : (total is int ? (total / 60).ceil() : null);
-    return Res(works, subData: rows.isEmpty ? page : maxPage);
+    return works;
   }
 
   static bool _validId(String id) => RegExp(r'^[0-9]+$').hasMatch(id);
 
   static Future<Res<ComicInfoData>> details(String id) async {
     if (!_validId(id)) return const Res.error('Pixiv 作品 ID 无效');
-    return _load(Uri.https('www.pixiv.net', '/ajax/illust/$id'),
+    return _load('详情', Uri.https('www.pixiv.net', '/ajax/illust/$id'),
         (body) => detailResult(id, body));
   }
 
@@ -149,7 +364,7 @@ class PixivWorks {
   static Future<Res<List<String>>> pages(String id) async {
     if (!_validId(id)) return const Res.error('Pixiv 作品 ID 无效');
     return _load(
-        Uri.https('www.pixiv.net', '/ajax/illust/$id/pages'), pageResult);
+        '分页', Uri.https('www.pixiv.net', '/ajax/illust/$id/pages'), pageResult);
   }
 
   static Res<List<String>> pageResult(dynamic body) {

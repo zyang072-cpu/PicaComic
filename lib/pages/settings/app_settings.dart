@@ -429,7 +429,7 @@ class _SetExplorePagesState extends State<SetExplorePages> {
   Widget build(BuildContext context) {
     var notShowPages = <String>[];
     var allPages = <String>[];
-    for (var source in ComicSource.sources) {
+    for (var source in ComicSource.enabledSources) {
       for (var page in source.explorePages) {
         allPages.add(page.title);
       }
@@ -440,8 +440,9 @@ class _SetExplorePagesState extends State<SetExplorePages> {
       }
     }
 
+    final visible = appdata.appSettings.explorePages.where(allPages.contains).toList();
     var tiles =
-        appdata.appSettings.explorePages.map((e) => buildItem(e)).toList();
+        visible.map((e) => buildItem(e)).toList();
 
     var view = ReorderableBuilder(
       key: reorderWidgetKey,
@@ -462,7 +463,7 @@ class _SetExplorePagesState extends State<SetExplorePages> {
       onReorder: (reorderFunc) {
         setState(() {
           appdata.appSettings.explorePages =
-              List.from(reorderFunc(appdata.appSettings.explorePages));
+              List.from(reorderFunc(visible));
         });
       },
       children: tiles,

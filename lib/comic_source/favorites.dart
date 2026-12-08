@@ -45,6 +45,5 @@ FavoriteData getFavoriteData(String key){
 }
 
 FavoriteData? getFavoriteDataOrNull(String key){
-  var source = ComicSource.find(key);
-  return source?.favoriteData;
+  return ComicSource.enabledSources.where((e) => e.key == key).firstOrNull?.favoriteData;
 }

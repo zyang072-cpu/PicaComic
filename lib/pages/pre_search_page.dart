@@ -144,11 +144,11 @@ class PreSearchController extends StateController {
 
   PreSearchController() {
     var searchSource = <String>[];
-    for (var source in ComicSource.sources) {
+    for (var source in ComicSource.enabledSources.where((e) => e.searchPageData != null)) {
       searchSource.add(source.key);
     }
     if (!searchSource.contains(appdata.appSettings.initialSearchTarget)) {
-      appdata.appSettings.initialSearchTarget = searchSource.first;
+      appdata.appSettings.initialSearchTarget = searchSource.firstOrNull ?? '';
       appdata.updateSettings();
     }
     target = appdata.appSettings.initialSearchTarget;
@@ -165,12 +165,18 @@ class PreSearchPage extends StatelessWidget {
   final searchController = StateController.put(PreSearchController());
 
   final comicSources =
-      ComicSource.sources.where((element) => element.searchPageData != null);
+      ComicSource.enabledSources.where((element) => element.searchPageData != null);
 
   final FocusNode _focusNode = FocusNode();
 
   void search([String? s, String? type]) {
     var keyword = (s ?? controller.text).trim();
+    if (keyword.isEmpty) return;
+    final link = Uri.tryParse(keyword);
+    if (link != null && canHandle(keyword)) {
+      handleAppLinks(link);
+      return;
+    }
     if (searchController.language != null &&
         searchController.searchPageData.enableLanguageFilter) {
       keyword += " language:${searchController.language}";
@@ -246,6 +252,7 @@ class PreSearchPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (comicSources.isEmpty) return Scaffold(appBar: AppBar(), body: const Center(child: Text('请先在设置中启用漫画源')));
     return Scaffold(
       floatingActionButton: FloatingActionButton(
         onPressed: search,
@@ -711,6 +718,7 @@ class PreSearchPage extends StatelessWidget {
             "hitomi" => 'hitomi',
             "HtComic" => 'htmanga',
             "Nhentai" => 'nhentai',
+            "Pixiv" => 'pixiv_artworks',
             _ => tag.split(':').first
           };
           final keyword = tag.substring(tag.indexOf(':') + 1);
