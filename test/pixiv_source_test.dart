@@ -11,6 +11,16 @@ import 'package:pica_comic/pages/reader/comic_reading_page.dart';
 import 'package:pica_comic/tools/app_links.dart';
 
 void main() {
+  test('Pixiv homepage displays recommendation IDs in server order', () {
+    Map<String, Object> row(String id) => {'id': id, 'title': id, 'url': 'cover', 'illustType': 0};
+    final result = PixivWorks.homeResult({
+      'page': {'recommend': {'ids': ['2', '1']}},
+      'thumbnails': {'illust': [row('1'), row('2'), row('3')]}
+    });
+    expect(result.data.map((e) => e.id), ['2', '1']);
+    expect(result.subData, 1);
+  });
+
   testWidgets(
       'disabled sources stay hidden in exploration and categories with old settings',
       (tester) async {

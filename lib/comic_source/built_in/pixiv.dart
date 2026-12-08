@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 
@@ -5,7 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart'
-    show CookieManager;
+    show CookieManager, HeadlessInAppWebView, InAppWebViewSettings;
 import 'package:pica_comic/components/components.dart';
 import 'package:pica_comic/foundation/app.dart';
 import 'package:pica_comic/foundation/log.dart';
@@ -41,13 +42,8 @@ final ComicSource pixiv = ComicSource.named(
   explorePages: [
     ExplorePageData.named(
         title: 'Pixiv 主页',
-        type: ExplorePageType.override,
-        overridePageBuilder: (context) => Center(
-                child: FilledButton.icon(
-              icon: const Icon(Icons.home_outlined),
-              label: const Text('打开 Pixiv 主页'),
-              onPressed: () => PixivWorks.openHome(context),
-            ))),
+        type: ExplorePageType.multiPageComicList,
+        loadPage: PixivWorks.home),
     ExplorePageData.named(
         title: 'Pixiv 关注动态',
         type: ExplorePageType.multiPageComicList,
@@ -181,6 +177,59 @@ class PixivWorks {
     }
   }
 
+  static Future<Map<String, dynamic>> _browserRequest(Uri uri) async {
+    if (uri.scheme != 'https' ||
+        uri.host != _site ||
+        !uri.path.startsWith('/ajax/')) {
+      throw const FormatException('无效的 Pixiv 请求');
+    }
+    final done = Completer<Map<String, dynamic>>();
+    final view = HeadlessInAppWebView(
+      initialUrlRequest: URLRequest(url: WebUri(_referer)),
+      initialSettings: InAppWebViewSettings(
+          javaScriptEnabled: true, domStorageEnabled: true),
+      onLoadStop: (controller, url) async {
+        if (done.isCompleted || url?.host != _site) return;
+        try {
+          final request = jsonEncode(uri.toString());
+          final result = await controller.callAsyncJavaScript(functionBody: '''
+            const response = await fetch($request, {credentials: 'include', headers: {'Accept': 'application/json'}});
+            return JSON.stringify({status: response.status, text: await response.text()});
+          ''');
+          final decoded = jsonDecode(result?.value?.toString() ?? '');
+          if (!done.isCompleted)
+            done.complete(Map<String, dynamic>.from(decoded));
+        } catch (e) {
+          if (!done.isCompleted) done.completeError(e);
+        }
+      },
+    );
+    try {
+      await view.run();
+      return await done.future.timeout(const Duration(seconds: 35));
+    } finally {
+      await view.dispose();
+    }
+  }
+
+  static Future<Res<List<BaseComic>>> home(int page) {
+    if (page > 1) return Future.value(Res([], subData: page));
+    return _load('主页推荐', Uri.https(_site, '/ajax/top/illust', {'mode': 'all'}),
+        homeResult,
+        requiresLogin: true);
+  }
+
+  static Res<List<BaseComic>> homeResult(dynamic body) {
+    final rows = body['thumbnails']['illust'] as List;
+    final ids = body['page']['recommend']['ids'] as List;
+    final byId = {
+      for (final row in rows.whereType<Map>()) row['id'].toString(): row
+    };
+    return Res(
+        _works(ids.map((id) => byId[id.toString()]).whereType<Map>().toList()),
+        subData: 1);
+  }
+
   static Future<Res<T>> _load<T>(
       String operation, Uri uri, Res<T> Function(dynamic) parse,
       {String? session, bool requiresLogin = false}) async {
@@ -196,22 +245,36 @@ class PixivWorks {
         return const Res.error(_loginHint);
       }
       await setNetworkProxy();
-      final response = await _client.getUri<String>(uri,
-          options: Options(
-            followRedirects: false,
-            headers: {if (session != null) 'Cookie': 'PHPSESSID=$session'},
-          ));
-      final json = jsonDecode(response.data ?? '');
+      int status;
+      String payload;
+      if (session != null && App.isMobile) {
+        final response = await _browserRequest(uri);
+        status = response['status'] as int;
+        payload = response['text'] as String;
+      } else {
+        final response = await _client.getUri<String>(uri,
+            options: Options(
+              followRedirects: false,
+              headers: {if (session != null) 'Cookie': 'PHPSESSID=$session'},
+            ));
+        status = response.statusCode ?? 0;
+        payload = response.data ?? '';
+      }
+      if (status != 200) {
+        Log.warning('Pixiv', '$operation HTTP $status');
+        return Res.error('Pixiv 返回 HTTP $status，请检查网页登录状态及网络');
+      }
+      final json = jsonDecode(payload);
       if (json is! Map || json['error'] == true) {
-        Log.warning('Pixiv', '$operation 被站点拒绝 (HTTP ${response.statusCode})');
+        Log.warning('Pixiv', '$operation 被站点拒绝 (HTTP $status)');
         return Res.error(requiresLogin
             ? _loginHint
             : (json is Map ? json['message']?.toString() : null) ??
                 'Pixiv 返回异常');
       }
       final result = parse(json['body']);
-      Log.info('Pixiv',
-          '$operation HTTP ${response.statusCode} ${result.error ? '数据不完整' : '成功'}');
+      Log.info(
+          'Pixiv', '$operation HTTP $status ${result.error ? '数据不完整' : '成功'}');
       return result;
     } on DioException catch (e) {
       final status = e.response?.statusCode;
@@ -221,7 +284,7 @@ class PixivWorks {
           : 'Pixiv 返回 HTTP $status${status == 401 ? '，$_loginHint' : ''}');
     } on FormatException {
       Log.warning('Pixiv', '$operation 响应不是有效的 JSON');
-      return const Res.error('Pixiv 返回了网页或无效数据，可在「探索 → Pixiv 主页」查看网站提示');
+      return const Res.error('Pixiv 返回了网页或无效数据，请检查网络及网页登录状态');
     } catch (e) {
       Log.warning('Pixiv', '$operation ${e.runtimeType}');
       return const Res.error('无法解析 Pixiv 返回的数据');
