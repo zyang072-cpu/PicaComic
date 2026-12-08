@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'package:crypto/crypto.dart';
+import 'package:pica_comic/network/download.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:image_gallery_saver/image_gallery_saver.dart';
 import 'package:pica_comic/components/components.dart';
@@ -15,7 +17,7 @@ void saveImage(File file) async {
   var data = await file.readAsBytes();
   var type = detectFileType(data);
   var fileName = file.name;
-  if(!fileName.contains('.')) {
+  if (!fileName.contains('.')) {
     fileName += type.ext;
   }
   if (App.isAndroid || App.isIOS) {
@@ -42,12 +44,26 @@ void saveImage(File file) async {
 }
 
 Future<String> persistentCurrentImage(File file) async {
-  var newFile = File("${App.dataPath}/images/${file.path.split('/').last})}");
-  if (!(await newFile.exists())) {
-    newFile.createSync(recursive: true);
-    newFile.writeAsBytesSync(await file.readAsBytes());
+  final root = DownloadManager().path;
+  if (root == null) throw StateError('漫画下载目录尚未初始化');
+  final bytes = await file.readAsBytes();
+  final type = detectFileType(bytes);
+  if (!type.mime.startsWith('image/')) throw const FormatException('无法识别图片格式');
+  final name = '${sha256.convert(bytes)}${type.ext}';
+  final dir = Directory('$root/图片收藏');
+  await dir.create(recursive: true);
+  final target = File('${dir.path}/$name');
+  if (!await target.exists()) {
+    final temporary =
+        File('${target.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+    try {
+      await temporary.writeAsBytes(bytes, flush: true);
+      if (!await target.exists()) await temporary.rename(target.path);
+    } finally {
+      if (await temporary.exists()) await temporary.delete();
+    }
   }
-  return newFile.path;
+  return '图片收藏/$name';
 }
 
 void shareImage(File file) {

@@ -10,12 +10,12 @@ import 'package:pica_comic/foundation/image_loader/base_image_provider.dart';
 import 'package:pica_comic/foundation/image_manager.dart';
 import 'package:pica_comic/foundation/ui_mode.dart';
 import 'package:pica_comic/network/eh_network/eh_models.dart';
+import 'package:pica_comic/network/download.dart';
 import 'package:pica_comic/network/hitomi_network/hitomi_models.dart';
 import 'package:pica_comic/tools/translations.dart';
 import 'package:pica_comic/base.dart';
 import 'package:pica_comic/components/components.dart';
 
-import 'reader/comic_reading_page.dart';
 
 class ImageFavoritesPage extends StatefulWidget {
   const ImageFavoritesPage({super.key});
@@ -144,80 +144,16 @@ class FavoriteImageTile extends StatelessWidget {
   }
 
   void onTap() {
-    var type = image.id.split("-")[0];
-    _readWithKey(type, image.id.replaceFirst("$type-", ""), image.ep, image.page,
-        image.title, image.otherInfo);
-  }
-
-  void _readWithKey(String key, String target, int ep, int page, String title,
-      Map<String, dynamic> otherInfo) async {
-    switch (key) {
-      case "picacg":
-        App.globalTo(() => ComicReadingPage.picacg(
-            target, ep, List.from(otherInfo["eps"]), title,
-            initialPage: page));
-      case "ehentai":
-        App.globalTo(
-          () => ComicReadingPage.ehentai(
-            Gallery.fromJson(otherInfo["gallery"]),
-            initialPage: page,
-          ),
-        );
-      case "jm":
-        App.globalTo(
-          () => ComicReadingPage(
-            JmReadingData(
-              title,
-              target,
-              List.from(otherInfo["eps"]),
-              List.from(
-                otherInfo["jmEpNames"],
-              ),
+    App.globalTo(() => Scaffold(
+          appBar: AppBar(title: Text(image.title)),
+          body: Center(
+            child: InteractiveViewer(
+              minScale: 0.5,
+              maxScale: 5,
+              child: Image(image: _ImageProvider(image)),
             ),
-            page,
-            ep,
           ),
-        );
-      case "hitomi":
-        App.globalTo(
-          () => ComicReadingPage(
-            HitomiReadingData(
-              title,
-              target,
-              (otherInfo["hitomi"] as List)
-                  .map((e) => HitomiFile.fromMap(e))
-                  .toList(),
-              target,
-            ),
-            page,
-            0,
-          ),
-        );
-      case "htManga":
-      case "htmanga":
-        App.globalTo(
-          () => ComicReadingPage.htmanga(target, title, initialPage: page),
-        );
-      case "nhentai":
-        App.globalTo(
-          () => ComicReadingPage.nhentai(target, title, initialPage: page),
-        );
-      default:
-        var source = ComicSource.find(key);
-        if (source == null) throw "Unknown source $key";
-        App.globalTo(
-          () => ComicReadingPage(
-            CustomReadingData(
-              target,
-              title,
-              source,
-              Map.from(otherInfo["eps"]),
-            ),
-            page,
-            ep,
-          ),
-        );
-    }
+        ));
   }
 
   void onLongTap() {
@@ -248,9 +184,13 @@ class _ImageProvider extends BaseImageProvider<_ImageProvider> {
 
   @override
   Future<Uint8List> load(StreamController<ImageChunkEvent> chunkEvents) async {
-    if (File(image.imagePath).existsSync()) {
-      return await File("${App.dataPath}/images/${image.imagePath}")
-          .readAsBytes();
+    final isDownloadImage = image.imagePath.startsWith('图片收藏/');
+    final root =
+        isDownloadImage ? DownloadManager().path : '${App.dataPath}/images';
+    if (root == null) throw StateError('漫画下载目录尚未初始化');
+    final localFile = File('$root/${image.imagePath}');
+    if (await localFile.exists()) {
+      return localFile.readAsBytes();
     } else {
       var type = image.id.split("-")[0];
       Stream<DownloadProgress> stream;
@@ -268,7 +208,14 @@ class _ImageProvider extends BaseImageProvider<_ImageProvider> {
               HitomiFile.fromMap(image.otherInfo["hitomi"][image.page - 1]),
               image.otherInfo["galleryId"]);
         default:
-          stream = ImageManager().getImage(image.otherInfo["url"]);
+          final source = ComicSource.find(type);
+          if (source?.getImageLoadingConfig != null) {
+            final id = image.id.substring(type.length + 1);
+            stream = ImageManager()
+                .getCustomImage(image.otherInfo["url"], id, id, type);
+          } else {
+            stream = ImageManager().getImage(image.otherInfo["url"]);
+          }
       }
       DownloadProgress? finishProgress;
       await for (var progress in stream) {
@@ -281,7 +228,7 @@ class _ImageProvider extends BaseImageProvider<_ImageProvider> {
       }
       var file = finishProgress!.getFile();
       var data = await file.readAsBytes();
-      var file2 = File("${App.dataPath}/images/${image.imagePath}");
+      var file2 = localFile;
       if (!file2.existsSync()) {
         await file2.create(recursive: true);
       }

@@ -112,9 +112,10 @@ extension ToolBar on ComicReadingPage {
                           try {
                             final id =
                                 "${logic.data.sourceKey}-${logic.data.id}";
-                            var image = await _persistentCurrentImage();
-                            if (image != null) {
-                              image = image.split("/").last;
+                            final selected = await _persistentCurrentImage();
+                            if (selected != null) {
+                              final image = selected.$1;
+                              final selectedPage = selected.$2 + 1;
                               var otherInfo = <String, dynamic>{};
                               if (logic.data.type == ReadingType.ehentai) {
                                 otherInfo["gallery"] =
@@ -142,13 +143,13 @@ extension ToolBar on ComicReadingPage {
                               } else {
                                 otherInfo["eps"] = readingData.eps;
                               }
-                              otherInfo["url"] = logic.urls[logic.index - 1];
+                              otherInfo["url"] = logic.urls[selectedPage - 1];
                               ImageFavoriteManager.add(ImageFavorite(
                                   id,
                                   image,
                                   readingData.title,
                                   logic.order,
-                                  logic.index,
+                                  selectedPage,
                                   otherInfo));
                               showToast(message: "成功收藏图片".tl);
                             }

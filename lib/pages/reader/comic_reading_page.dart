@@ -575,7 +575,7 @@ class ComicReadingPage extends StatelessWidget {
     shareImage(file);
   }
 
-  Future<String?> _persistentCurrentImage() async {
+  Future<(String, int)?> _persistentCurrentImage() async {
     var logic = StateController.find<ComicReadingPageLogic>();
     int? index = logic.index - 1;
     if (logic.readingMethod == ReadingMethod.topToBottomContinuously) {
@@ -588,7 +588,7 @@ class ComicReadingPage extends StatelessWidget {
     var file = await _getFileFromStream(
         readingData.loadImage(logic.order, index, logic.urls[index]));
 
-    return persistentCurrentImage(file);
+    return (await persistentCurrentImage(file), index);
   }
 
   void saveCurrentImage() async {
